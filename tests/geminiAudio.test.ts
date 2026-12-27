@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
+import { ThinkingLevel } from '@google/genai';
 import {
   blobToBase64,
+  buildStep2ThinkingConfig,
+  buildThinkingConfig,
   buildTutorSystemPrompt,
   buildUnintelligibleOpenSpeechResult,
   DEFAULT_GEMINI_MODEL,
@@ -11,15 +14,35 @@ import {
   MAX_ROLEPLAY_HISTORY_TURNS,
   normalizeGeminiAudioMimeType,
   parseAndValidateEvaluation,
+  reconcileOpenSpeechWithBlindObservation,
   reconcileShadowingWithBlindObservation,
   TUTOR_RESPONSE_SCHEMA,
 } from '../src/services/geminiAudio';
+import { loadTutorSettings, SETTINGS_STORAGE_KEY } from '../src/hooks/useTutorStorage';
 import { detectSupportedAudioMimeType } from '../src/hooks/useAudioRecorder';
 import type { PronunciationToken, RoleplayHistoryItem, TutorEvaluationResult } from '../src/types/tutor';
 
 describe('geminiAudio service utilities', () => {
-  it('uses gemini-3.8-flash as default model', () => {
-    expect(DEFAULT_GEMINI_MODEL).toBe('gemini-3.8-flash');
+  it('uses verified gemini-4-hydrogen as default model and applies thinkingConfig only to Gemini 3/4', () => {
+    expect(DEFAULT_GEMINI_MODEL).toBe('gemini-4-hydrogen');
+    expect(buildThinkingConfig('gemini-4-hydrogen', ThinkingLevel.LOW)).toEqual({
+      thinkingLevel: ThinkingLevel.LOW,
+    });
+    expect(buildStep2ThinkingConfig('gemini-4-hydrogen')).toEqual({
+      thinkingLevel: ThinkingLevel.LOW,
+    });
+    expect(buildStep2ThinkingConfig('gemini-3.8-flash')).toEqual({
+      thinkingLevel: ThinkingLevel.MEDIUM,
+    });
+    expect(buildThinkingConfig('gemini-2.5-flash', ThinkingLevel.LOW)).toBeUndefined();
+
+    // Auto-heals invalid legacy 'gemini-helium' saved in localStorage
+    window.localStorage.setItem(
+      SETTINGS_STORAGE_KEY,
+      JSON.stringify({ model: 'gemini-helium', apiKey: 'AIzaTest' })
+    );
+    expect(loadTutorSettings().model).toBe('gemini-4-hydrogen');
+    window.localStorage.clear();
   });
 
   it('normalizes browser MediaRecorder MIME types for Gemini API', () => {
@@ -285,5 +308,167 @@ describe('geminiAudio service utilities', () => {
 
   it('throws friendly Vietnamese error on invalid JSON', () => {
     expect(() => parseAndValidateEvaluation('not-json')).toThrow(/JSON/);
+  });
+
+  it('strips punctuation tokens, splits merged multi-Hanzi tokens, and rescues valid sandhi false negatives', () => {
+    const raw = JSON.stringify({
+      overall_score: 75,
+      tokens: [
+        {
+          hanzi: '你好',
+          expected_pinyin: 'nǐ hǎo',
+          heard_pinyin: 'ní hǎo',
+          is_correct: false,
+          error_type: 'tone',
+          tip_vi: 'Sai thanh 3 thành thanh 2.',
+        },
+        {
+          hanzi: '！',
+          expected_pinyin: '',
+          heard_pinyin: '',
+          is_correct: true,
+          error_type: 'none',
+          tip_vi: '',
+        },
+      ],
+      grammar_feedback: {
+        has_error: false,
+        corrected_zh: '你好',
+        corrected_pinyin: 'nǐ hǎo',
+        native_zh: '你好！',
+        native_pinyin: 'nǐ hǎo!',
+        explanation_vi: 'OK',
+      },
+      ai_reply: { zh: '你好', pinyin: 'nǐ hǎo', vi: 'Xin chào' },
+    });
+
+    const parsed = parseAndValidateEvaluation(raw);
+    expect(parsed.tokens.map((t) => t.hanzi)).toEqual(['你', '好']);
+    // 你 (nǐ -> ní before hǎo) must be rescued as valid sandhi!
+    expect(parsed.tokens[0].is_correct).toBe(true);
+    expect(parsed.tokens[0].error_type).toBe('none');
+  });
+
+  it('accepts Beijing blended erhua (一点儿 -> yì + diǎnr) without false missing on 儿 and pins to targetText', () => {
+    const sample: TutorEvaluationResult = {
+      overall_score: 92,
+      tokens: [
+        { hanzi: '一', expected_pinyin: 'yì', heard_pinyin: 'yì', is_correct: true, error_type: 'none', tip_vi: '' },
+        { hanzi: '点', expected_pinyin: 'diǎn', heard_pinyin: 'diǎnr', is_correct: true, error_type: 'none', tip_vi: '' },
+        { hanzi: '儿', expected_pinyin: 'r', heard_pinyin: 'r', is_correct: true, error_type: 'none', tip_vi: '' },
+      ],
+      grammar_feedback: {
+        has_error: false,
+        corrected_zh: '一点儿',
+        corrected_pinyin: 'yìdiǎnr',
+        native_zh: '一点儿',
+        native_pinyin: 'yìdiǎnr',
+        explanation_vi: 'Chuẩn.',
+      },
+      ai_reply: { zh: '很标准', pinyin: 'hěn biāozhǔn', vi: 'Rất chuẩn' },
+    };
+
+    const reconciled = reconcileShadowingWithBlindObservation(
+      sample,
+      {
+        is_speech_detected: true,
+        is_intelligible_mandarin: true,
+        detected_language: 'zh',
+        acoustic_clarity_score: 92,
+        spoken_syllables: [
+          { hanzi: '一', heard_pinyin: 'yì', is_clear_mandarin: true, confidence: 94 },
+          { hanzi: '点', heard_pinyin: 'diǎnr', is_clear_mandarin: true, confidence: 91 },
+        ],
+      },
+      'vi',
+      '一点儿！'
+    );
+
+    expect(reconciled.tokens).toHaveLength(3);
+    expect(reconciled.tokens.every((t) => t.is_correct)).toBe(true);
+    expect(reconciled.overall_score).toBe(92);
+  });
+
+  it('reconciles Roleplay/Companion open speech against blind audit to drop hallucinated tokens and expose wrong tones', () => {
+    const hallucinatedRoleplay: TutorEvaluationResult = {
+      overall_score: 94,
+      tokens: [
+        { hanzi: '我', expected_pinyin: 'wǒ', heard_pinyin: 'wǒ', is_correct: true, error_type: 'none', tip_vi: '' },
+        { hanzi: '要', expected_pinyin: 'yào', heard_pinyin: 'yào', is_correct: true, error_type: 'none', tip_vi: '' },
+        { hanzi: '奶', expected_pinyin: 'nǎi', heard_pinyin: 'nǎi', is_correct: true, error_type: 'none', tip_vi: '' },
+        { hanzi: '茶', expected_pinyin: 'chá', heard_pinyin: 'chá', is_correct: true, error_type: 'none', tip_vi: '' },
+      ],
+      grammar_feedback: {
+        has_error: false,
+        corrected_zh: '我要奶茶',
+        corrected_pinyin: 'Wǒ yào nǎichá',
+        native_zh: '我要一杯奶茶',
+        native_pinyin: 'Wǒ yào yì bēi nǎichá',
+        explanation_vi: 'Tự nhiên hơn với lượng từ.',
+      },
+      ai_reply: { zh: '好的', pinyin: 'Hǎo de', vi: 'Vâng' },
+    };
+
+    // Blind audit actually only heard 2 syllables, with wrong tone on 要 (yāo)
+    const reconciled = reconcileOpenSpeechWithBlindObservation(hallucinatedRoleplay, {
+      is_speech_detected: true,
+      is_intelligible_mandarin: true,
+      detected_language: 'zh',
+      acoustic_clarity_score: 72,
+      spoken_syllables: [
+        { hanzi: '我', heard_pinyin: 'wǒ', is_clear_mandarin: true, confidence: 88 },
+        { hanzi: '要', heard_pinyin: 'yāo', is_clear_mandarin: true, confidence: 82 },
+      ],
+    });
+
+    expect(reconciled.tokens.map((t) => t.hanzi)).toEqual(['我', '要']);
+    expect(reconciled.tokens[0].is_correct).toBe(true);
+    expect(reconciled.tokens[1].is_correct).toBe(false);
+    expect(reconciled.tokens[1].heard_pinyin).toBe('yāo');
+    expect(reconciled.tokens[1].error_type).toBe('tone');
+    expect(reconciled.overall_score).toBeLessThanOrEqual(70);
+  });
+
+  it('preserves syllable-level feedback for heavy-accent Shadowing attempts instead of wiping to (thiếu)', () => {
+    const sample: TutorEvaluationResult = {
+      overall_score: 50,
+      tokens: [
+        { hanzi: '我', expected_pinyin: 'wǒ', heard_pinyin: 'wú', is_correct: false, error_type: 'final', tip_vi: '' },
+        { hanzi: '每', expected_pinyin: 'měi', heard_pinyin: 'méi', is_correct: false, error_type: 'tone', tip_vi: '' },
+        { hanzi: '天', expected_pinyin: 'tiān', heard_pinyin: 'tán', is_correct: false, error_type: 'final', tip_vi: '' },
+      ],
+      grammar_feedback: {
+        has_error: false,
+        corrected_zh: '我每天',
+        corrected_pinyin: 'wǒ měi tiān',
+        native_zh: '我每天',
+        native_pinyin: 'wǒ měi tiān',
+        explanation_vi: 'OK',
+      },
+      ai_reply: { zh: '加油', pinyin: 'jiāyóu', vi: 'Cố lên' },
+    };
+
+    // Blind audit marked unclear / not intelligible due to heavy beginner accent, yet heard real syllables!
+    const reconciled = reconcileShadowingWithBlindObservation(
+      sample,
+      {
+        is_speech_detected: true,
+        is_intelligible_mandarin: false,
+        detected_language: 'unclear',
+        acoustic_clarity_score: 25,
+        spoken_syllables: [
+          { hanzi: '无', heard_pinyin: 'wú', is_clear_mandarin: false, confidence: 40 },
+          { hanzi: '没', heard_pinyin: 'méi', is_clear_mandarin: false, confidence: 45 },
+          { hanzi: '谈', heard_pinyin: 'tán', is_clear_mandarin: false, confidence: 42 },
+        ],
+      },
+      'vi',
+      '我每天'
+    );
+
+    // Must NOT wipe to '(thiếu)' — must show exact heard_pinyin per character so learner can fix each sound!
+    expect(reconciled.tokens.map((t) => t.heard_pinyin)).toEqual(['wú', 'méi', 'tán']);
+    expect(reconciled.tokens.every((t) => !t.is_correct && t.error_type !== 'missing')).toBe(true);
+    expect(reconciled.overall_score).toBeLessThanOrEqual(35);
   });
 });

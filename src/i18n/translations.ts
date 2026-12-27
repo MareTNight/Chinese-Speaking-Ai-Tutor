@@ -73,6 +73,10 @@ export interface UiTranslations {
     hideKey: string;
     modelLabel: string;
     defaultBadge: string;
+    recommendedBadge: string;
+    freeTierBadge: string;
+    paidBadge: string;
+    modelHint: string;
     ttsTitle: string;
     testVoice: string;
     webBrowserNotice: string;
@@ -150,6 +154,7 @@ export interface UiTranslations {
     grammarErrorTitle: string;
     grammarOkTitle: string;
     correctedLabel: string;
+    combinedAccurateLabel: string;
     listenCorrectedAria: string;
     nativeLabel: string;
     listenNativeAria: string;
@@ -165,6 +170,7 @@ export interface UiTranslations {
     standard: string;
     unclear: string;
     mouthTipLabel: string;
+    validSandhiBadge: string;
     closeDetailAria: string;
   };
   shadowing: {
@@ -563,6 +569,11 @@ const VI: UiTranslations = {
     hideKey: 'Ẩn API key',
     modelLabel: 'Tên Model Gemini',
     defaultBadge: 'Mặc định',
+    recommendedBadge: 'Khuyên dùng • Free',
+    freeTierBadge: 'Ổn định • Free',
+    paidBadge: 'Trả phí',
+    modelHint:
+      'Khuyên dùng gemini-4-hydrogen (hỗ trợ Free Tier, giảm ảo giác >5x so với 3.8 Flash). Các bản gemini-4-neon / carbon chỉ chạy trên API trả phí.',
     ttsTitle: 'Giọng đọc tiếng Trung (TTS & Voice Kafka)',
     testVoice: 'Nghe thử giọng này',
     webBrowserNotice:
@@ -644,6 +655,7 @@ const VI: UiTranslations = {
     grammarErrorTitle: 'Sửa ngữ pháp & Cách nói tự nhiên',
     grammarOkTitle: 'Nhận xét ngữ pháp & Diễn đạt tự nhiên',
     correctedLabel: 'Câu chuẩn ngữ pháp',
+    combinedAccurateLabel: 'Câu chuẩn ngữ pháp & tự nhiên',
     listenCorrectedAria: 'Nghe câu chuẩn ngữ pháp',
     nativeLabel: 'Cách nói bản xứ tự nhiên',
     listenNativeAria: 'Nghe cách nói bản xứ',
@@ -659,6 +671,7 @@ const VI: UiTranslations = {
     standard: 'Chuẩn:',
     unclear: '(không rõ)',
     mouthTipLabel: 'Mẹo chỉnh khẩu hình:',
+    validSandhiBadge: 'Biến điệu chuẩn',
     closeDetailAria: 'Đóng chi tiết âm tiết',
   },
   shadowing: {
@@ -1098,6 +1111,11 @@ const EN: UiTranslations = {
     hideKey: 'Hide API key',
     modelLabel: 'Gemini Model Name',
     defaultBadge: 'Default',
+    recommendedBadge: 'Recommended • Free',
+    freeTierBadge: 'Stable • Free',
+    paidBadge: 'Paid Tier',
+    modelHint:
+      'Recommended: gemini-4-hydrogen (Free Tier supported, >5x less hallucination than 3.8 Flash). gemini-4-neon / carbon require a Paid API key.',
     ttsTitle: 'Chinese Native Voice (TTS & Kafka Voice)',
     testVoice: 'Test voice',
     webBrowserNotice:
@@ -1179,6 +1197,7 @@ const EN: UiTranslations = {
     grammarErrorTitle: 'Grammar Fix & Native Phrasing',
     grammarOkTitle: 'Grammar Notes & Native Phrasing',
     correctedLabel: 'Corrected Mandarin',
+    combinedAccurateLabel: 'Accurate & Natural Mandarin',
     listenCorrectedAria: 'Listen to corrected sentence',
     nativeLabel: 'Natural Native Expression',
     listenNativeAria: 'Listen to native expression',
@@ -1194,6 +1213,7 @@ const EN: UiTranslations = {
     standard: 'Target:',
     unclear: '(unclear)',
     mouthTipLabel: 'Articulation tip:',
+    validSandhiBadge: 'Valid sandhi',
     closeDetailAria: 'Close syllable details',
   },
   shadowing: {

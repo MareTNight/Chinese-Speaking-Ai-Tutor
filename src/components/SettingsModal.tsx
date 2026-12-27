@@ -75,9 +75,10 @@ export function SettingsModal({
   const ts = t.settings;
 
   const modelPresets = [
-    { id: 'gemini-3.8-flash', label: `gemini-3.8-flash (${ts.defaultBadge})` },
-    { id: 'gemini-helium', label: 'gemini-helium' },
-    { id: 'gemini-4-neon', label: 'gemini-4-neon' },
+    { id: 'gemini-4-hydrogen', label: `gemini-4-hydrogen (${ts.recommendedBadge})` },
+    { id: 'gemini-3.8-flash', label: `gemini-3.8-flash (${ts.freeTierBadge})` },
+    { id: 'gemini-4-neon', label: `gemini-4-neon (${ts.paidBadge})` },
+    { id: 'gemini-4-carbon', label: `gemini-4-carbon (${ts.paidBadge})` },
   ];
 
   useEffect(() => {
@@ -284,6 +285,9 @@ export function SettingsModal({
                   </button>
                 ))}
               </div>
+              <p className="mt-1.5 text-[11px] leading-relaxed text-stone-500 dark:text-stone-400">
+                {ts.modelHint}
+              </p>
             </div>
           </div>
 

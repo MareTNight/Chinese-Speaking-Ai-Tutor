@@ -1,4 +1,4 @@
-import { GoogleGenAI, Type, type Part, type Schema } from '@google/genai';
+import { GoogleGenAI, ThinkingLevel, Type, type Part, type Schema, type ThinkingConfig } from '@google/genai';
 import type {
   CompanionDifficulty,
   CompanionPersona,
@@ -12,12 +12,48 @@ import type {
 } from '../types/tutor';
 import {
   comparePinyinPronunciation,
+  isToneSandhiApplied,
+  parsePinyinSyllable,
   pinyinSimilarity,
 } from '../utils/pinyinAnalyzer';
 
-export const DEFAULT_GEMINI_MODEL = 'gemini-3.8-flash';
+export const DEFAULT_GEMINI_MODEL = 'gemini-4-hydrogen';
+export const INVALID_LEGACY_MODELS: ReadonlySet<string> = new Set(['gemini-helium']);
 export const MAX_ROLEPLAY_HISTORY_TURNS = 6;
 export const MAX_COMPANION_HISTORY_TURNS = 8;
+
+/**
+ * Chọn mức thinking tối ưu độ trễ cho bước 2:
+ * - Gemini 4 (`gemini-4-hydrogen`, `gemini-4-neon`, ...): dùng `LOW` để giảm độ trễ ~50%
+ *   nhưng vẫn giữ nguyên độ chính xác âm học + JSON chuẩn (do đã có hậu kiểm tất định).
+ * - Gemini 3 (`gemini-3.8-flash`, ...): dùng `MEDIUM`.
+ */
+export function buildStep2ThinkingConfig(model: string): ThinkingConfig | undefined {
+  const lower = model.trim().toLowerCase();
+  if (/^gemini-4(?:$|[.-])/.test(lower)) {
+    return { thinkingLevel: ThinkingLevel.LOW };
+  }
+  if (/^gemini-3(?:$|[.-])/.test(lower)) {
+    return { thinkingLevel: ThinkingLevel.MEDIUM };
+  }
+  return undefined;
+}
+
+/**
+ * Xây dựng `thinkingConfig` an toàn theo đúng tài liệu Gemini API:
+ * Chỉ áp dụng `thinkingLevel` cho họ Gemini 3 / Gemini 4 (tránh lỗi 400 nếu người dùng
+ * nhập tay model thế hệ cũ hơn).
+ */
+export function buildThinkingConfig(
+  model: string,
+  level: ThinkingLevel
+): ThinkingConfig | undefined {
+  const lower = model.trim().toLowerCase();
+  if (/^gemini-[34](?:$|[.-])/.test(lower)) {
+    return { thinkingLevel: level };
+  }
+  return undefined;
+}
 
 const VALID_ERROR_TYPES: ReadonlySet<TokenErrorType> = new Set([
   'none',
@@ -146,6 +182,13 @@ const BLIND_TRANSCRIPTION_SCHEMA: Schema = {
     'acoustic_clarity_score',
     'spoken_syllables',
   ],
+  propertyOrdering: [
+    'is_speech_detected',
+    'is_intelligible_mandarin',
+    'detected_language',
+    'acoustic_clarity_score',
+    'spoken_syllables',
+  ],
 };
 
 export const TUTOR_RESPONSE_SCHEMA: Schema = {
@@ -215,7 +258,8 @@ export const TUTOR_RESPONSE_SCHEMA: Schema = {
         },
         native_zh: {
           type: Type.STRING,
-          description: 'Cách diễn đạt tự nhiên, giống người Trung Quốc bản xứ nhất trong ngữ cảnh này.',
+          description:
+            'Một cách diễn đạt KHẨU NGỮ bản xứ tự nhiên hơn (khác với corrected_zh nếu có cách nói đời thường hay hơn; nếu câu gốc đã hoàn toàn tự nhiên rồi thì có thể giữ giống corrected_zh).',
         },
         native_pinyin: {
           type: Type.STRING,
@@ -324,15 +368,19 @@ export function buildTutorSystemPrompt(
    - Any mispronounced tone, initial, or final MUST be marked \`is_correct: false\` with the exact mispronounced Pinyin in \`heard_pinyin\`.
 
 2. **Respect Mandarin TONE SANDHI rules — accept valid sandhi, CATCH invalid sandhi**:
+   - Always put the **dictionary/citation Pinyin** in \`expected_pinyin\` (e.g. \`nǐ\`, \`hǎo\`, \`bù\`, \`yī\`), and the **actual heard Pinyin** in \`heard_pinyin\`.
    - **Double 3rd-tone sandhi**: Two consecutive 3rd tones (e.g. 你好 \`nǐ hǎo\` → \`ní hǎo\`, 很好 \`hěn hǎo\` → \`hén hǎo\`) pronounced as 2nd + 3rd tone is CORRECT.
    - **Half-third tone**: A 3rd tone dipping low (21) before tones 1, 2, 4, or neutral is CORRECT.
    - **一 (yī) sandhi**:
-     - Standalone / counting: \`yī\` (1st tone).
+     - Standalone / counting / ordinals (\`第一天 dì yī tiān\`, \`星期一 xīngqīyī\`, \`十一 shíyī\`, \`一号 yī hào\`): MUST keep \`yī\` (1st tone).
+     - Between identical verbs (\`看一看\`, \`试一试\`): neutral \`yi\` or \`yī\` → CORRECT.
      - Before 4th tone (\`一个 yí gè\`, \`一定 yídìng\`): \`yí\` (2nd tone) → CORRECT.
      - Before 1st/2nd/3rd tone (\`一杯 yì bēi\`, \`一起 yìqǐ\`): MUST be \`yì\` (4th tone). Pronouncing \`yí bēi\` is WRONG!
    - **不 (bù) sandhi**:
+     - Between A-not-A questions (\`是不是\`, \`好不好\`, \`顺不顺利\`) or potential complements (\`对不起\`, \`听不懂\`): neutral \`bu\` → CORRECT.
      - Before 4th tone (\`不是 bú shì\`, \`不要 bú yào\`, \`不错 bú cuò\`): \`bú\` (2nd tone) → CORRECT.
      - Before 1st/2nd/3rd tone: keep \`bù\` (4th tone) → CORRECT.
+   - **Erhua (儿)**: Accept both Beijing retroflex \`diǎnr\` and standard \`diǎn\` for \`点儿\`.
 
 3. **Audit key Mandarin pronunciation pitfalls and write concise English articulation tips in \`tip_vi\`**:
    - **Tones (tone)**: 1st high flat (55), 2nd rising (35), 3rd low dipping (214/21), 4th sharp falling (51), neutral.
@@ -367,15 +415,19 @@ ${
    - Nếu người học đọc sai từ, đọc bừa hoặc sai thanh điệu/phụ âm → BẮT BUỘC đặt \`is_correct: false\` và ghi đúng âm sai vào \`heard_pinyin\`.
 
 2. **Tôn trọng QUY TẮC BIẾN ĐIỆU (Tone Sandhi) — KHÔNG đánh dấu sai nếu biến điệu đúng, NHƯNG PHẢI bắt lỗi nếu biến điệu sai**:
+   - Luôn ghi **Pinyin gốc từ điển** vào \`expected_pinyin\` (vd: \`nǐ\`, \`hǎo\`, \`bù\`, \`yī\`), còn \`heard_pinyin\` ghi đúng âm thực sự nghe được.
    - **Biến điệu thanh 3 kép**: Khi hai âm tiết thanh 3 đi liền nhau (ví dụ: 你好 \`nǐ hǎo\` → đọc thành \`ní hǎo\`, 很好 \`hěn hǎo\` → \`hén hǎo\`), đọc thành thanh 2 + thanh 3 là ĐÚNG.
    - **Bán tam thanh (Half-third tone)**: Thanh 3 đứng trước thanh 1, 2, 4 hoặc thanh nhẹ hạ xuống thấp (21) là ĐÚNG.
    - **Biến điệu của 一 (yī)**:
-     - Đứng độc lập / số đếm: giữ \`yī\` (thanh 1).
+     - Đứng độc lập / số đếm / số thứ tự (\`第一天 dì yī tiān\`, \`星期一\`, \`十一\`, \`一号\`): giữ nguyên \`yī\` (thanh 1).
+     - Giữa động từ lặp (\`看一看\`, \`试一试\`): thanh nhẹ \`yi\` hoặc \`yī\` → ĐÚNG.
      - Đứng trước thanh 4 (\`一个 yí gè\`, \`一定 yídìng\`): đọc \`yí\` (thanh 2) → ĐÚNG.
      - Đứng trước thanh 1, 2, 3 (\`一杯 yì bēi\`, \`一起 yìqǐ\`): BẮT BUỘC đọc \`yì\` (thanh 4). Nếu đọc thành \`yí bēi\` là SAI thanh điệu!
    - **Biến điệu của 不 (bù)**:
+     - Giữa câu hỏi A不A (\`是不是\`, \`好不好\`, \`顺不顺利\`) hoặc bổ ngữ (\`对不起\`, \`听不懂\`): thanh nhẹ \`bu\` → ĐÚNG.
      - Đứng trước thanh 4 (\`不是 bú shì\`, \`不要 bú yào\`, \`不错 bú cuò\`): đọc \`bú\` (thanh 2) → ĐÚNG.
      - Đứng trước thanh 1, 2, 3: giữ \`bù\` (thanh 4) → ĐÚNG.
+   - **Âm uốn lưỡi nhi hóa (儿)**: Chấp nhận cả giọng Bắc Kinh (\`diǎnr\`) lẫn phát âm tách rõ (\`diǎn\`) cho \`点儿\`.
 
 3. **Soi kỹ các lỗi phát âm đặc thù của NGƯỜI VIỆT NAM và viết \`tip_vi\` ngắn gọn theo khẩu hình**:
    - **Thanh điệu (tone)**: thanh 1 cao phẳng (55), thanh 2 lên đều (35), thanh 3 trầm (214/21), thanh 4 rơi mạnh dứt khoát (51), thanh nhẹ.
@@ -461,7 +513,117 @@ export function enforceDeterministicTokenAudit(
       };
     }
 
+    // Cứu lỗi đánh nhầm (false negative): nếu AI quên quy tắc biến điệu chuẩn (vd: 你好 ní, 不要 bú, 第一天 yī)
+    // nhưng âm thanh nghe được khớp 100% thanh mẫu, vận mẫu và luật biến điệu → khôi phục thành ĐÚNG.
+    if (
+      check.isCorrect &&
+      !token.is_correct &&
+      token.error_type === 'tone' &&
+      isToneSandhiApplied(tokens, idx, token.heard_pinyin)
+    ) {
+      return {
+        ...token,
+        is_correct: true,
+        error_type: 'none',
+        tip_vi: '',
+      };
+    }
+
     return token;
+  });
+}
+
+/**
+ * Chuẩn hóa danh sách tokens của Shadowing về đúng từng chữ Hán trong `targetText` (1-1),
+ * chống trường hợp LLM bỏ sót chữ cuối, đổi chữ Hán hoặc lọt dấu câu.
+ */
+export function normalizeShadowingTokensToTarget(
+  tokens: PronunciationToken[],
+  targetText: string,
+  uiLanguage: UiLanguage = 'vi'
+): PronunciationToken[] {
+  const targetChars = extractHanziChars(targetText);
+  if (targetChars.length === 0) {
+    return tokens;
+  }
+
+  const isEn = uiLanguage === 'en';
+  const missingTag = isEn ? '(missing)' : '(thiếu)';
+
+  // Nếu số lượng & chữ Hán đã khớp 100% thì giữ nguyên
+  if (
+    tokens.length === targetChars.length &&
+    tokens.every((tok, idx) => tok.hanzi === targetChars[idx])
+  ) {
+    return tokens;
+  }
+
+  // Căn chỉnh DP nhẹ giữa targetChars và tokens trả về từ bước 2
+  const n = targetChars.length;
+  const m = tokens.length;
+  const dp: number[][] = Array.from({ length: n + 1 }, () => Array(m + 1).fill(0));
+  const trace: number[][] = Array.from({ length: n + 1 }, () => Array(m + 1).fill(0));
+
+  for (let i = 1; i <= n; i++) {
+    dp[i][0] = -i;
+    trace[i][0] = 2;
+  }
+  for (let j = 1; j <= m; j++) {
+    dp[0][j] = -j;
+    trace[0][j] = 3;
+  }
+
+  for (let i = 1; i <= n; i++) {
+    for (let j = 1; j <= m; j++) {
+      const match = targetChars[i - 1] === tokens[j - 1].hanzi ? 2 : -1;
+      const diag = dp[i - 1][j - 1] + match;
+      const up = dp[i - 1][j] - 1;
+      const left = dp[i][j - 1] - 1;
+
+      if (diag >= up && diag >= left) {
+        dp[i][j] = diag;
+        trace[i][j] = 1;
+      } else if (up >= left) {
+        dp[i][j] = up;
+        trace[i][j] = 2;
+      } else {
+        dp[i][j] = left;
+        trace[i][j] = 3;
+      }
+    }
+  }
+
+  const mapped: (PronunciationToken | null)[] = Array(n).fill(null);
+  let i = n;
+  let j = m;
+  while (i > 0 || j > 0) {
+    if (i > 0 && j > 0 && trace[i][j] === 1) {
+      mapped[i - 1] = tokens[j - 1];
+      i -= 1;
+      j -= 1;
+    } else if (i > 0 && (j === 0 || trace[i][j] === 2)) {
+      mapped[i - 1] = null;
+      i -= 1;
+    } else {
+      j -= 1;
+    }
+  }
+
+  return targetChars.map((ch, idx) => {
+    const matched = mapped[idx];
+    if (matched && matched.hanzi === ch) {
+      return matched;
+    }
+    return {
+      hanzi: ch,
+      expected_pinyin: matched?.expected_pinyin || '',
+      heard_pinyin: missingTag,
+      is_correct: false,
+      error_type: 'missing',
+      tip_vi: isEn
+        ? 'This syllable was not clearly pronounced in your recording.'
+        : 'Bạn chưa đọc rõ âm tiết này trong bản thu.',
+    };
   });
 }
 
@@ -577,29 +739,38 @@ function alignBlindToTargets(
 export function reconcileShadowingWithBlindObservation(
   evaluation: TutorEvaluationResult,
   blindObservation: BlindAudioObservation,
-  uiLanguage: UiLanguage = 'vi'
+  uiLanguage: UiLanguage = 'vi',
+  targetText?: string
 ): TutorEvaluationResult {
-  if (evaluation.tokens.length === 0) {
+  const baseTokens = targetText
+    ? normalizeShadowingTokensToTarget(evaluation.tokens, targetText, uiLanguage)
+    : evaluation.tokens;
+
+  if (baseTokens.length === 0) {
     return evaluation;
   }
   const isEn = uiLanguage === 'en';
   const missingTag = isEn ? '(missing)' : '(thiếu)';
 
-  // Trường hợp im lặng, nhiễu, nói tiếng Việt hoặc nói lảm nhảm không thể hiểu là tiếng Trung
+  // Chỉ xóa trắng thành (thiếu) khi thực sự im lặng, nói thuần tiếng Việt,
+  // hoặc KHÔNG có bất kỳ âm tiết Pinyin nào phân tích được (chỉ là nhiễu/lẩm bẩm "???").
+  // Nếu người mới học cố đọc đủ câu nhưng bị nặng giọng/sai nhiều thanh điệu (vd: "wú méi tán..."),
+  // VẪN căn chỉnh từng âm tiết để hiển thị rõ từng chữ sai (Bạn đọc -> Chuẩn) thay vì xóa trắng!
+  const parseableBlindSyllables = blindObservation.spoken_syllables.filter((s) =>
+    Boolean(parsePinyinSyllable(s.heard_pinyin))
+  );
   const isUnintelligible =
     !blindObservation.is_speech_detected ||
-    !blindObservation.is_intelligible_mandarin ||
     blindObservation.detected_language === 'silence' ||
     blindObservation.detected_language === 'vi' ||
-    blindObservation.detected_language === 'unclear' ||
-    blindObservation.spoken_syllables.length === 0;
+    parseableBlindSyllables.length === 0;
 
   if (isUnintelligible) {
     const heardSummary = blindObservation.spoken_syllables
       .map((s) => s.heard_pinyin)
       .filter(Boolean)
       .join(' ');
-    const failedTokens: PronunciationToken[] = evaluation.tokens.map((tok) => ({
+    const failedTokens: PronunciationToken[] = baseTokens.map((tok) => ({
       ...tok,
       heard_pinyin: missingTag,
       is_correct: false,
@@ -634,13 +805,28 @@ export function reconcileShadowingWithBlindObservation(
     };
   }
 
-  const aligned = alignBlindToTargets(evaluation.tokens, blindObservation.spoken_syllables);
+  const aligned = alignBlindToTargets(baseTokens, blindObservation.spoken_syllables);
   let missingCount = 0;
 
-  const reconciledTokens: PronunciationToken[] = evaluation.tokens.map((tok, idx) => {
+  const reconciledTokens: PronunciationToken[] = baseTokens.map((tok, idx) => {
     const blindSyl = aligned[idx];
 
     if (!blindSyl) {
+      // Ngoại lệ âm uốn lưỡi nhi hóa (Erhua): vd 一点儿 đọc liền thành 1 âm tiết `diǎnr`
+      // khiến chữ 儿 đã hòa vào âm tiết trước đó → không tính là đọc thiếu!
+      const prevBlind = idx > 0 ? aligned[idx - 1] : null;
+      const prevParsed = prevBlind ? parsePinyinSyllable(prevBlind.heard_pinyin) : null;
+      if (tok.hanzi === '儿' && prevBlind && prevParsed?.hasErhua) {
+        return {
+          ...tok,
+          expected_pinyin: tok.expected_pinyin || 'r',
+          heard_pinyin: 'r',
+          is_correct: true,
+          error_type: 'none',
+          tip_vi: '',
+        };
+      }
+
       missingCount += 1;
       return {
         ...tok,
@@ -655,7 +841,7 @@ export function reconcileShadowingWithBlindObservation(
 
     // Kiểm tra xem âm tiết nghe mù có thực sự khớp với expected_pinyin của chữ mẫu không
     const blindCheck = comparePinyinPronunciation(
-      evaluation.tokens,
+      baseTokens,
       idx,
       blindSyl.heard_pinyin,
       uiLanguage
@@ -704,12 +890,17 @@ export function reconcileShadowingWithBlindObservation(
   );
 
   const spokenActualCount = auditedTokens.length - missingCount;
+  const wrongCount = auditedTokens.filter((t) => !t.is_correct).length;
   const explanationVi =
     missingCount > 0
       ? isEn
         ? `Only ${spokenActualCount}/${auditedTokens.length} syllables of the target sentence were heard. Red characters mark skipped or inaccurate syllables — listen to the sample and try the full sentence.`
         : `Hệ thống chỉ nghe thấy ${spokenActualCount}/${auditedTokens.length} âm tiết của câu mẫu. Các chữ tô đỏ là phần đọc thiếu hoặc phát âm chưa chuẩn — hãy nghe mẫu rồi thử đọc lại trọn câu.`
-      : evaluation.grammar_feedback.explanation_vi;
+      : !blindObservation.is_intelligible_mandarin && wrongCount > 0
+        ? isEn
+          ? `Several syllables had heavy accent or tone drift (${wrongCount}/${auditedTokens.length} to fix). Click each red character above to see exact Heard vs Target Pinyin and mouth-position tips.`
+          : `Phát âm còn nhiều âm lệch thanh điệu/vận mẫu (${wrongCount}/${auditedTokens.length} âm cần chỉnh). Bấm vào từng chữ đỏ ở trên để xem rõ "Bạn đọc → Chuẩn" và mẹo đặt khẩu hình nhé.`
+        : evaluation.grammar_feedback.explanation_vi;
 
   return {
     ...evaluation,
@@ -720,6 +911,108 @@ export function reconcileShadowingWithBlindObservation(
       has_error: evaluation.grammar_feedback.has_error || missingCount > 0 || finalScore < 60,
       explanation_vi: explanationVi,
     },
+  };
+}
+
+/**
+ * Hậu kiểm chế độ Roleplay / Trò chuyện AI bằng kết quả Nghe Mù bước 1:
+ * Chặn triệt để việc bước 2 (khi nhìn thấy bối cảnh kịch bản) tự bịa thêm chữ người dùng
+ * không hề đọc hoặc âm thầm sửa lỗi phát âm mờ/sai thanh điệu thành đúng.
+ */
+export function reconcileOpenSpeechWithBlindObservation(
+  evaluation: TutorEvaluationResult,
+  blindObservation: BlindAudioObservation,
+  uiLanguage: UiLanguage = 'vi'
+): TutorEvaluationResult {
+  if (evaluation.tokens.length === 0 || blindObservation.spoken_syllables.length === 0) {
+    return {
+      ...evaluation,
+      overall_score: enforceScoreConsistency(
+        evaluation.overall_score,
+        evaluation.tokens,
+        blindObservation.acoustic_clarity_score
+      ),
+    };
+  }
+
+  const isEn = uiLanguage === 'en';
+  const aligned = alignBlindToTargets(evaluation.tokens, blindObservation.spoken_syllables);
+  const reconciledTokens: PronunciationToken[] = [];
+
+  for (let idx = 0; idx < evaluation.tokens.length; idx++) {
+    const tok = evaluation.tokens[idx];
+    const blindSyl = aligned[idx];
+
+    if (!blindSyl) {
+      // Nếu là chữ 儿 hòa âm trong âm tiết erhua trước đó → giữ lại như âm chuẩn
+      const prevBlind = idx > 0 ? aligned[idx - 1] : null;
+      const prevParsed = prevBlind ? parsePinyinSyllable(prevBlind.heard_pinyin) : null;
+      if (tok.hanzi === '儿' && prevBlind && prevParsed?.hasErhua) {
+        reconciledTokens.push({
+          ...tok,
+          expected_pinyin: tok.expected_pinyin || 'r',
+          heard_pinyin: 'r',
+          is_correct: true,
+          error_type: 'none',
+          tip_vi: '',
+        });
+      }
+      // Ngược lại: bước 2 đã tự bịa thêm chữ không tồn tại trong sóng âm bước 1 → loại bỏ!
+      continue;
+    }
+
+    const blindCheck = comparePinyinPronunciation(
+      evaluation.tokens,
+      idx,
+      blindSyl.heard_pinyin,
+      uiLanguage
+    );
+    const lowClarity = !blindSyl.is_clear_mandarin || blindSyl.confidence < 55;
+
+    if (!blindCheck.isCorrect || lowClarity) {
+      const errorType: TokenErrorType = !blindCheck.isCorrect
+        ? blindCheck.errorType
+        : tok.error_type !== 'none'
+          ? tok.error_type
+          : 'tone';
+      const displayHeard =
+        blindSyl.heard_pinyin && blindSyl.heard_pinyin !== '???'
+          ? blindSyl.heard_pinyin
+          : tok.heard_pinyin || (isEn ? '(unclear)' : '(không rõ)');
+      const tip =
+        tok.tip_vi && !tok.is_correct
+          ? tok.tip_vi
+          : !blindCheck.isCorrect
+            ? blindCheck.reasonVi
+            : isEn
+              ? 'This syllable sounded unclear in the recording. Enunciate with clearer tone pitch.'
+              : 'Âm tiết này trong bản thu nghe chưa rõ nét. Hãy đọc rõ thanh điệu và khẩu hình hơn.';
+
+      reconciledTokens.push({
+        ...tok,
+        heard_pinyin: displayHeard,
+        is_correct: false,
+        error_type: errorType,
+        tip_vi: tip,
+      });
+    } else {
+      reconciledTokens.push(tok);
+    }
+  }
+
+  const finalTokens =
+    reconciledTokens.length > 0
+      ? enforceDeterministicTokenAudit(reconciledTokens, uiLanguage)
+      : enforceDeterministicTokenAudit(evaluation.tokens, uiLanguage);
+
+  return {
+    ...evaluation,
+    tokens: finalTokens,
+    overall_score: enforceScoreConsistency(
+      evaluation.overall_score,
+      finalTokens,
+      blindObservation.acoustic_clarity_score
+    ),
   };
 }
 
@@ -866,41 +1159,77 @@ export function parseAndValidateEvaluation(
   const rawScore = Number(obj.overall_score);
 
   const rawTokens = Array.isArray(obj.tokens) ? obj.tokens : [];
-  const baseTokens: PronunciationToken[] = rawTokens
-    .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'))
-    .map((item) => {
-      const rawErrorType = String(item.error_type ?? 'none') as TokenErrorType;
-      const heardPinyin = String(item.heard_pinyin ?? '').trim();
-      const isMarkedMissing =
-        rawErrorType === 'missing' ||
-        heardPinyin === '(thiếu)' ||
-        heardPinyin.toLowerCase() === '(missing)' ||
-        heardPinyin.toLowerCase() === 'missing';
-      const isCorrect = isMarkedMissing ? false : Boolean(item.is_correct);
-      const errorType: TokenErrorType = VALID_ERROR_TYPES.has(rawErrorType)
-        ? rawErrorType
-        : isCorrect
-          ? 'none'
-          : 'tone';
+  const baseTokens: PronunciationToken[] = [];
 
-      const normalizedErrorType: TokenErrorType = isMarkedMissing
-        ? 'missing'
-        : isCorrect
-          ? 'none'
-          : errorType === 'none'
-            ? 'tone'
-            : errorType;
+  for (const rawItem of rawTokens) {
+    if (!rawItem || typeof rawItem !== 'object') continue;
+    const item = rawItem as Record<string, unknown>;
+    const rawHanzi = String(item.hanzi ?? '').trim();
+    const rawErrorType = String(item.error_type ?? 'none') as TokenErrorType;
+    const expectedPinyin = String(item.expected_pinyin ?? '').trim();
+    const heardPinyin = String(item.heard_pinyin ?? '').trim();
+    const tipVi = String(item.tip_vi ?? '').trim();
 
-      return {
-        hanzi: String(item.hanzi ?? '').trim(),
-        expected_pinyin: String(item.expected_pinyin ?? '').trim(),
+    const isMarkedMissing =
+      rawErrorType === 'missing' ||
+      heardPinyin === '(thiếu)' ||
+      heardPinyin.toLowerCase() === '(missing)' ||
+      heardPinyin.toLowerCase() === 'missing';
+    const isCorrect = isMarkedMissing ? false : Boolean(item.is_correct);
+    const errorType: TokenErrorType = VALID_ERROR_TYPES.has(rawErrorType)
+      ? rawErrorType
+      : isCorrect
+        ? 'none'
+        : 'tone';
+    const normalizedErrorType: TokenErrorType = isMarkedMissing
+      ? 'missing'
+      : isCorrect
+        ? 'none'
+        : errorType === 'none'
+          ? 'tone'
+          : errorType;
+
+    // Lọc bỏ token chỉ chứa dấu câu thuần túy (giữ lại chữ Hán hoặc ký hiệu '？' cho âm không rõ)
+    const hanziChars = extractHanziChars(rawHanzi);
+    if (hanziChars.length === 0) {
+      if (rawHanzi === '？' || rawHanzi === '?') {
+        baseTokens.push({
+          hanzi: '？',
+          expected_pinyin: expectedPinyin || '—',
+          heard_pinyin: isMarkedMissing ? missingTag : heardPinyin,
+          is_correct: false,
+          error_type: normalizedErrorType,
+          tip_vi: tipVi,
+        });
+      }
+      continue;
+    }
+
+    // Nếu LLM lỡ gộp 2+ chữ Hán vào 1 token (vd: "你好" / "nǐ hǎo"), tự động tách về 1 chữ = 1 token
+    if (hanziChars.length > 1) {
+      const expParts = expectedPinyin.split(/\s+/).filter(Boolean);
+      const heardParts = isMarkedMissing ? [] : heardPinyin.split(/\s+/).filter(Boolean);
+      hanziChars.forEach((ch, idx) => {
+        baseTokens.push({
+          hanzi: ch,
+          expected_pinyin: expParts[idx] ?? expectedPinyin,
+          heard_pinyin: isMarkedMissing ? missingTag : heardParts[idx] ?? heardPinyin,
+          is_correct: isCorrect,
+          error_type: normalizedErrorType,
+          tip_vi: tipVi,
+        });
+      });
+    } else {
+      baseTokens.push({
+        hanzi: hanziChars[0],
+        expected_pinyin: expectedPinyin,
         heard_pinyin: isMarkedMissing ? missingTag : heardPinyin,
         is_correct: isCorrect,
         error_type: normalizedErrorType,
-        tip_vi: String(item.tip_vi ?? '').trim(),
-      };
-    })
-    .filter((token) => token.hanzi.length > 0);
+        tip_vi: tipVi,
+      });
+    }
+  }
 
   const tokens = enforceDeterministicTokenAudit(baseTokens, uiLanguage);
   const overall_score = enforceScoreConsistency(rawScore, tokens);
@@ -954,6 +1283,7 @@ async function runBlindPhoneticAudit(
   normalizedMime: string,
   durationLabel: string
 ): Promise<BlindAudioObservation> {
+  const thinkingConfig = buildThinkingConfig(activeModel, ThinkingLevel.LOW);
   const blindResponse = await ai.models.generateContent({
     model: activeModel,
     contents: [
@@ -961,14 +1291,17 @@ async function runBlindPhoneticAudit(
         role: 'user',
         parts: [
           {
-            text: `Bạn là máy kiểm định âm học tiếng Trung NGHIÊM KHẮC (Strict Phonetic Auditor).
-Hãy nghe thật kỹ đoạn âm thanh đính kèm (thời lượng: ${durationLabel}) mà KHÔNG đoán trước nội dung.
+            text: `Bạn là máy kiểm định âm học tiếng Trung NGHIÊM KHẮC (Strict Acoustic Phonetic Transcriber).
+Hãy lắng nghe trực tiếp sóng âm đính kèm (thời lượng: ${durationLabel}) mà KHÔNG suy đoán trước nội dung hay kịch bản.
 
 QUY TẮC BẮT BUỘC:
-1. Chỉ ghi lại trung thực TỪNG ÂM TIẾT VẬT LÝ thực sự phát ra trong sóng âm theo thứ tự thời gian.
-2. Nếu người nói chỉ đọc 1-2 chữ rồi im lặng, CHỈ trả về đúng 1-2 phần tử — TUYỆT ĐỐI không tự bịa thêm.
-3. Nếu người nói lẩm bẩm, nói bừa/nói đại đại, nói tiếng Việt, hoặc phát âm méo không thể nhận ra là tiếng Trung Phổ thông, PHẢI đặt \`is_intelligible_mandarin: false\`, \`detected_language: "unclear"\` hoặc \`"vi"\`, và \`acoustic_clarity_score\` dưới 30.
-4. Ghi \`heard_pinyin\` phản ánh ĐÚNG thanh mẫu, vận mẫu và thanh điệu vật lý nghe được (không lịch sự sửa giùm người nói).`,
+1. Ghi lại trung thực TỪNG ÂM TIẾT VẬT LÝ thực sự phát ra theo thứ tự thời gian (mỗi phần tử trong \`spoken_syllables\` đúng 1 chữ Hán + 1 âm tiết Pinyin; không gộp nhiều chữ vào 1 phần tử).
+2. Nếu người nói chỉ đọc 1–2 chữ rồi im lặng, CHỈ trả về đúng 1–2 phần tử — TUYỆT ĐỐI không bịa thêm phần còn lại của câu quen thuộc.
+3. \`heard_pinyin\` PHẢI ghi theo cao độ & âm vật lý thực tế nghe thấy (KHÔNG tự sửa về thanh từ điển hay thanh chuẩn):
+   - Ví dụ: nếu người nói đọc "一杯" thành thanh 2 "yí bēi" → PHẢI ghi "yí", "bēi" (không sửa thành "yì").
+   - Nếu người nói đọc thiếu bật hơi (ví dụ "qǐng" nghe thành "jǐng", "pà" nghe thành "bà") → PHẢI ghi đúng âm nghe được ("jǐng", "bà").
+   - Soi kỹ ranh giới uốn lưỡi (\`zh, ch, sh, r\`) vs đầu lưỡi (\`z, c, s\`) vs mặt lưỡi (\`j, q, x\`) và nguyên âm tròn môi \`ü\` vs \`u\`.
+4. Nếu người nói lẩm bẩm, nói đại đại/vô nghĩa, nói tiếng Việt/Anh, hoặc âm méo không thể nhận diện thành tiếng Trung Phổ thông → PHẢI đặt \`is_intelligible_mandarin: false\`, \`detected_language: "unclear"\` hoặc \`"vi"\`, và \`acoustic_clarity_score\` dưới 30.`,
           },
           {
             inlineData: {
@@ -982,7 +1315,8 @@ QUY TẮC BẮT BUỘC:
     config: {
       responseMimeType: 'application/json',
       responseSchema: BLIND_TRANSCRIPTION_SCHEMA,
-      temperature: 0.0,
+      maxOutputTokens: 1024,
+      ...(thinkingConfig ? { thinkingConfig } : {}),
     },
   });
 
@@ -1087,63 +1421,51 @@ export async function evaluateShadowingAudio({
 
   try {
     const ai = new GoogleGenAI({ apiKey: trimmedKey });
-
-    // BƯỚC 1: Nghe mù hoàn toàn không biết target_text
-    const blindObservation = await runBlindPhoneticAudit(
-      ai,
-      activeModel,
-      base64Audio,
-      normalizedMime,
-      durationLabel
-    );
-
     const targetChars = extractHanziChars(cleanTarget);
-    const blindSummary = blindObservation.is_speech_detected
-      ? blindObservation.spoken_syllables
-          .map(
-            (s, idx) =>
-              `${idx + 1}. ${s.hanzi} (${s.heard_pinyin}, clear: ${s.is_clear_mandarin ? 'yes' : 'no'}, conf: ${s.confidence}%)`
-          )
-          .join('\n')
-      : '(NO CLEAR MANDARIN SPEECH DETECTED)';
+    const step2Thinking = buildStep2ThinkingConfig(activeModel);
 
-    // BƯỚC 2: Đối chiếu âm thanh + kết quả nghe mù với target_text
-    const response = await ai.models.generateContent({
-      model: activeModel,
-      contents: [
-        {
-          role: 'user',
-          parts: [
-            {
-              text: `Mode: SHADOWING
+    // TỐI ƯU ĐỘ TRỄ (~2x nhanh hơn): Chạy SONG SONG Bước 1 (Nghe mù không biết target_text)
+    // và Bước 2 (Phân tích theo câu mẫu + mẹo khẩu hình + cách nói bản xứ), rồi hợp nhất
+    // nghiêm ngặt bằng thuật toán Needleman-Wunsch DP + bộ kiểm định Pinyin tất định!
+    const [blindObservation, response] = await Promise.all([
+      runBlindPhoneticAudit(ai, activeModel, base64Audio, normalizedMime, durationLabel),
+      ai.models.generateContent({
+        model: activeModel,
+        contents: [
+          {
+            role: 'user',
+            parts: [
+              {
+                text: `Mode: SHADOWING
 target_text (${targetChars.length} Hanzi): ${cleanTarget}
 Duration: ${durationLabel}
 Feedback Language: ${isEn ? 'ENGLISH (write tip_vi, explanation_vi, and ai_reply.vi in clear natural English!)' : 'VIETNAMESE (write tip_vi, explanation_vi, and ai_reply.vi in natural Vietnamese!)'}
 
-INDEPENDENT BLIND AUDIO AUDIT (Lang: ${blindObservation.detected_language}, Clarity: ${blindObservation.acoustic_clarity_score}/100, Syllables heard: ${blindObservation.spoken_syllables.length}):
-${blindSummary}
-
 STRICT RULES:
-1. Return exactly ${targetChars.length} items in \`tokens\` matching every Hanzi in \`target_text\`.
-2. Reconcile strictly against the blind audio audit above: any unspoken syllable → \`heard_pinyin: "${isEn ? '(missing)' : '(thiếu)'}"\`, \`is_correct: false\`, \`error_type: "missing"\`. Any mispronounced syllable → \`is_correct: false\` with exact heard Pinyin.
-3. Accept valid tone sandhi (double 3rd tone, 一, 不) and catch invalid sandhi (e.g. 一杯 spoken as yí is WRONG).`,
-            },
-            {
-              inlineData: {
-                mimeType: normalizedMime,
-                data: base64Audio,
+1. Return exactly ${targetChars.length} items in \`tokens\` matching every Hanzi in \`target_text\` (1 Hanzi per token, no punctuation).
+2. Put dictionary/citation Pinyin in \`expected_pinyin\`, and the literal heard Pinyin from the waveform in \`heard_pinyin\` (NEVER auto-correct).
+3. Any unspoken syllable → \`heard_pinyin: "${isEn ? '(missing)' : '(thiếu)'}"\`, \`is_correct: false\`, \`error_type: "missing"\`. Any mispronounced syllable → \`is_correct: false\` with exact heard Pinyin and concise mouth-position tip in \`tip_vi\`.
+4. Accept valid tone sandhi (double 3rd tone, 一, 不, ordinal 一 keeping yī, A不A neutral bu, Beijing erhua 儿) and catch invalid sandhi (e.g. 一杯 spoken as yí is WRONG).
+5. In \`grammar_feedback\`: \`corrected_zh\` is the clean target sentence; \`native_zh\` should offer a more colloquial/natural native alternative wording if a noticeably more idiomatic spoken phrasing exists (otherwise match \`corrected_zh\`).`,
               },
-            },
-          ],
+              {
+                inlineData: {
+                  mimeType: normalizedMime,
+                  data: base64Audio,
+                },
+              },
+            ],
+          },
+        ],
+        config: {
+          systemInstruction: buildTutorSystemPrompt('shadowing', uiLanguage),
+          responseMimeType: 'application/json',
+          responseSchema: TUTOR_RESPONSE_SCHEMA,
+          maxOutputTokens: 2048,
+          ...(step2Thinking ? { thinkingConfig: step2Thinking } : {}),
         },
-      ],
-      config: {
-        systemInstruction: buildTutorSystemPrompt('shadowing', uiLanguage),
-        responseMimeType: 'application/json',
-        responseSchema: TUTOR_RESPONSE_SCHEMA,
-        temperature: 0.1,
-      },
-    });
+      }),
+    ]);
 
     if (!response.text) {
       throw new Error(
@@ -1152,7 +1474,7 @@ STRICT RULES:
     }
 
     const parsed = parseAndValidateEvaluation(response.text, uiLanguage);
-    return reconcileShadowingWithBlindObservation(parsed, blindObservation, uiLanguage);
+    return reconcileShadowingWithBlindObservation(parsed, blindObservation, uiLanguage, cleanTarget);
   } catch (error) {
     if (
       error instanceof Error &&
@@ -1247,6 +1569,7 @@ export async function evaluateRoleplayAudio({
       )
       .join('\n');
 
+    const step2Thinking = buildStep2ThinkingConfig(activeModel);
     const response = await ai.models.generateContent({
       model: activeModel,
       contents: [
@@ -1273,9 +1596,9 @@ INDEPENDENT BLIND AUDIO AUDIT (Clarity: ${blindObservation.acoustic_clarity_scor
 ${blindSummary}
 
 STRICT REQUIREMENTS:
-1) ONLY grade syllables actually spoken in the blind audit above into \`tokens\` — NEVER hallucinate scenario lines.
+1) ONLY grade syllables actually spoken in the blind audit above into \`tokens\` (1 Hanzi per token, no punctuation) — NEVER hallucinate scenario lines.
 2) Mark any low-confidence or mispronounced tone/initial/final/sandhi as \`is_correct: false\`.
-3) Provide grammar correction & native phrasing in \`grammar_feedback\`.
+3) Provide grammar correction & a distinctly more natural colloquial phrasing (when applicable) in \`grammar_feedback\`.
 4) Reply in character in \`ai_reply\` (keep Mandarin natural to ${scenario.level}).
 5) In \`completed_mission_indices\`: return indices (0, 1, 2) of missions genuinely fulfilled in meaningful Mandarin.`,
             },
@@ -1292,7 +1615,8 @@ STRICT REQUIREMENTS:
         systemInstruction: buildTutorSystemPrompt('roleplay', uiLanguage),
         responseMimeType: 'application/json',
         responseSchema: ROLEPLAY_RESPONSE_SCHEMA,
-        temperature: 0.2,
+        maxOutputTokens: 2048,
+        ...(step2Thinking ? { thinkingConfig: step2Thinking } : {}),
       },
     });
 
@@ -1302,14 +1626,7 @@ STRICT REQUIREMENTS:
       );
     }
     const parsed = parseAndValidateEvaluation(response.text, uiLanguage);
-    return {
-      ...parsed,
-      overall_score: enforceScoreConsistency(
-        parsed.overall_score,
-        parsed.tokens,
-        blindObservation.acoustic_clarity_score
-      ),
-    };
+    return reconcileOpenSpeechWithBlindObservation(parsed, blindObservation, uiLanguage);
   } catch (error) {
     if (
       error instanceof Error &&
@@ -1454,6 +1771,7 @@ STRICT REQUIREMENTS:
       });
     }
 
+    const step2Thinking = buildStep2ThinkingConfig(activeModel);
     const response = await ai.models.generateContent({
       model: activeModel,
       contents: [{ role: 'user', parts }],
@@ -1461,7 +1779,8 @@ STRICT REQUIREMENTS:
         systemInstruction: buildTutorSystemPrompt('roleplay', uiLanguage),
         responseMimeType: 'application/json',
         responseSchema: COMPANION_RESPONSE_SCHEMA,
-        temperature: 0.35,
+        maxOutputTokens: 2048,
+        ...(step2Thinking ? { thinkingConfig: step2Thinking } : {}),
       },
     });
 
@@ -1471,14 +1790,7 @@ STRICT REQUIREMENTS:
       );
     }
     const parsed = parseAndValidateEvaluation(response.text, uiLanguage);
-    return {
-      ...parsed,
-      overall_score: enforceScoreConsistency(
-        parsed.overall_score,
-        parsed.tokens,
-        blindObservation.acoustic_clarity_score
-      ),
-    };
+    return reconcileOpenSpeechWithBlindObservation(parsed, blindObservation, uiLanguage);
   } catch (error) {
     if (
       error instanceof Error &&

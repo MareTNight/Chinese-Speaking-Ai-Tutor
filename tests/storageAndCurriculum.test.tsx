@@ -14,9 +14,10 @@ import {
   persistReviewNotes,
   saveTutorSettings,
 } from '../src/hooks/useTutorStorage';
+import { EvaluationResultCard } from '../src/components/EvaluationResultCard';
 import { KaraokeText } from '../src/components/KaraokeText';
 import { RubyTokenFeedback } from '../src/components/RubyTokenFeedback';
-import type { PronunciationToken, ReviewNoteItem } from '../src/types/tutor';
+import type { PronunciationToken, ReviewNoteItem, TutorEvaluationResult } from '../src/types/tutor';
 
 describe('curriculum and localStorage persistence', () => {
   beforeEach(() => {
@@ -130,5 +131,71 @@ describe('curriculum and localStorage persistence', () => {
     // Clicking the correct token switches tooltip to that token
     fireEvent.click(screen.getByText('问'));
     expect(screen.getByText('Chuẩn')).toBeTruthy();
+  });
+
+  it('merges duplicate corrected_zh and native_zh cards in EvaluationResultCard so the user does not get two identical boxes', () => {
+    const duplicateEval: TutorEvaluationResult = {
+      overall_score: 60,
+      tokens: [
+        { hanzi: '我', expected_pinyin: 'wǒ', heard_pinyin: 'wú', is_correct: false, error_type: 'final', tip_vi: 'Mở miệng tròn hơn.' },
+      ],
+      grammar_feedback: {
+        has_error: true,
+        corrected_zh: '我每天早上七点起床去跑步。',
+        corrected_pinyin: 'wǒ měitiān zǎoshang qīdiǎn qǐchuáng qù pǎobù.',
+        native_zh: '我每天早上七点起床去跑步。',
+        native_pinyin: 'wǒ měitiān zǎoshang qīdiǎn qǐchuáng qù pǎobù.',
+        explanation_vi: 'Cần sửa thanh điệu.',
+      },
+      ai_reply: { zh: '加油！', pinyin: 'Jiāyóu!', vi: 'Cố lên!' },
+    };
+
+    const { rerender } = render(
+      <EvaluationResultCard
+        result={duplicateEval}
+        referenceText="我每天早上七点起床去跑步。"
+        userAudioUrl={null}
+        ttsRate={1.0}
+        isTtsSpeaking={false}
+        ttsActiveText={null}
+        ttsVoiceWarning={null}
+        onChangeTtsRate={() => {}}
+        onSpeakText={() => {}}
+        onStopTts={() => {}}
+        isSavedToNotebook={false}
+        onSaveToNotebook={() => {}}
+      />
+    );
+
+    // Merged into 1 single card instead of 2 identical sentences
+    expect(screen.getAllByText('我每天早上七点起床去跑步。')).toHaveLength(1);
+    expect(screen.getByText('Câu chuẩn ngữ pháp & tự nhiên')).toBeTruthy();
+
+    // When native_zh is genuinely different, both cards render
+    rerender(
+      <EvaluationResultCard
+        result={{
+          ...duplicateEval,
+          grammar_feedback: {
+            ...duplicateEval.grammar_feedback,
+            native_zh: '我每天一早七点就起来跑步。',
+            native_pinyin: 'wǒ měitiān yìzǎo qīdiǎn jiù qǐlái pǎobù.',
+          },
+        }}
+        referenceText="我每天早上七点起床去跑步。"
+        userAudioUrl={null}
+        ttsRate={1.0}
+        isTtsSpeaking={false}
+        ttsActiveText={null}
+        ttsVoiceWarning={null}
+        onChangeTtsRate={() => {}}
+        onSpeakText={() => {}}
+        onStopTts={() => {}}
+        isSavedToNotebook={false}
+        onSaveToNotebook={() => {}}
+      />
+    );
+    expect(screen.getByText('我每天早上七点起床去跑步。')).toBeTruthy();
+    expect(screen.getByText('我每天一早七点就起来跑步。')).toBeTruthy();
   });
 });

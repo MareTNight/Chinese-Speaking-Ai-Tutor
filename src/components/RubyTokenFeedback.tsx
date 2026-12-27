@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { AlertTriangle, CheckCircle2, Volume2, X } from 'lucide-react';
 import { getT } from '../i18n/translations';
 import type { PronunciationToken, TtsRate, UiLanguage } from '../types/tutor';
+import { isToneSandhiApplied } from '../utils/pinyinAnalyzer';
 
 interface RubyTokenFeedbackProps {
   tokens: PronunciationToken[];
@@ -29,6 +30,11 @@ export function RubyTokenFeedback({
 
   const errorCount = tokens.filter((tok) => !tok.is_correct).length;
   const selectedToken = selectedIndex !== null ? tokens[selectedIndex] : null;
+  const selectedIsSandhi =
+    selectedIndex !== null &&
+    selectedToken !== null &&
+    selectedToken.is_correct &&
+    isToneSandhiApplied(tokens, selectedIndex, selectedToken.heard_pinyin);
 
   return (
     <div className="space-y-4">
@@ -138,6 +144,11 @@ export function RubyTokenFeedback({
                   >
                     {t.errorTypes[selectedToken.error_type]}
                   </span>
+                  {selectedIsSandhi && (
+                    <span className="rounded-md bg-teal-100 px-2 py-0.5 text-xs font-semibold text-teal-800 dark:bg-teal-900/60 dark:text-teal-200">
+                      {te.validSandhiBadge}
+                    </span>
+                  )}
                   {onSpeakChar && (
                     <button
                       type="button"

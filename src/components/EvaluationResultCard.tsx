@@ -65,6 +65,12 @@ export function EvaluationResultCard({
 
   const hasPronunciationErrors = result.tokens.some((token) => !token.is_correct);
   const { grammar_feedback: grammar, ai_reply: reply } = result;
+  const normalizeZhCompare = (text: string) =>
+    text.replace(/[\s，。？！、,.?!;；:：""''「」『』()（）]/g, '').trim();
+  const hasDistinctNative =
+    Boolean(grammar.native_zh.trim()) &&
+    normalizeZhCompare(grammar.native_zh) !== normalizeZhCompare(grammar.corrected_zh);
+  const showCorrectedCard = Boolean(grammar.corrected_zh.trim()) && (grammar.has_error || !hasDistinctNative);
   const effectiveReference =
     referenceText.trim() ||
     grammar.corrected_zh ||
@@ -144,12 +150,18 @@ export function EvaluationResultCard({
           </div>
 
           <div className="space-y-3 text-sm">
-            {grammar.has_error && grammar.corrected_zh && (
+            {showCorrectedCard && (
               <div className="rounded-lg bg-white p-3 shadow-2xs dark:bg-stone-900/90">
                 <div className="flex items-start justify-between gap-2">
                   <div>
-                    <span className="text-xs font-semibold uppercase tracking-wide text-amber-700 dark:text-amber-300">
-                      {te.correctedLabel}
+                    <span
+                      className={`text-xs font-semibold uppercase tracking-wide ${
+                        hasDistinctNative
+                          ? 'text-amber-700 dark:text-amber-300'
+                          : 'text-emerald-700 dark:text-emerald-300'
+                      }`}
+                    >
+                      {hasDistinctNative ? te.correctedLabel : te.combinedAccurateLabel}
                     </span>
                     <p className="mt-0.5 font-hanzi text-lg font-medium text-stone-900 dark:text-stone-100">
                       {grammar.corrected_zh}
@@ -172,7 +184,7 @@ export function EvaluationResultCard({
               </div>
             )}
 
-            {grammar.native_zh && (
+            {hasDistinctNative && (
               <div className="rounded-lg bg-white p-3 shadow-2xs dark:bg-stone-900/90">
                 <div className="flex items-start justify-between gap-2">
                   <div>

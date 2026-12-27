@@ -211,6 +211,8 @@ export function useAudioRecorder({
           echoCancellation: true,
           noiseSuppression: true,
           autoGainControl: true,
+          channelCount: { ideal: 1 },
+          sampleRate: { ideal: 48000 },
         },
       });
 
@@ -227,10 +229,20 @@ export function useAudioRecorder({
       const supportedMime = detectSupportedAudioMimeType();
       setDetectedMimeType(supportedMime);
 
-      const recorderOptions: MediaRecorderOptions | undefined = supportedMime
-        ? { mimeType: supportedMime }
-        : undefined;
-      const recorder = new MediaRecorder(stream, recorderOptions);
+      // 64 kbps mono Opus đạt độ nét full-band 20 kHz cho giọng nói (giữ rõ âm bật hơi/xát)
+      // đồng thời giảm 50% dung lượng base64 tải lên Gemini để phản hồi nhanh hơn
+      const recorderOptions: MediaRecorderOptions = supportedMime
+        ? { mimeType: supportedMime, audioBitsPerSecond: 64000 }
+        : { audioBitsPerSecond: 64000 };
+      let recorder: MediaRecorder;
+      try {
+        recorder = new MediaRecorder(stream, recorderOptions);
+      } catch {
+        recorder = new MediaRecorder(
+          stream,
+          supportedMime ? { mimeType: supportedMime } : undefined
+        );
+      }
       mediaRecorderRef.current = recorder;
       chunksRef.current = [];
 

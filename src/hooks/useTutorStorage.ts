@@ -1,6 +1,6 @@
 import { useCallback, useRef, useState } from 'react';
 import { EDGE_CHINESE_VOICES, KAFKA_FISH_REFERENCE_ID } from '../data/curriculum';
-import { DEFAULT_GEMINI_MODEL } from '../services/geminiAudio';
+import { DEFAULT_GEMINI_MODEL, INVALID_LEGACY_MODELS } from '../services/geminiAudio';
 import type {
   CorrectionStrictness,
   EdgeChineseVoice,
@@ -106,12 +106,15 @@ export function loadTutorSettings(): TutorSettings {
       ? parsed.correctionStrictness
       : 'balanced';
 
+  const rawModel = typeof parsed.model === 'string' ? parsed.model.trim() : '';
+  const sanitizedModel =
+    rawModel && !INVALID_LEGACY_MODELS.has(rawModel.toLowerCase())
+      ? rawModel
+      : DEFAULT_GEMINI_MODEL;
+
   return {
     apiKey: typeof parsed.apiKey === 'string' ? parsed.apiKey : '',
-    model:
-      typeof parsed.model === 'string' && parsed.model.trim()
-        ? parsed.model.trim()
-        : DEFAULT_GEMINI_MODEL,
+    model: sanitizedModel,
     ttsRate: parsed.ttsRate === 0.7 ? 0.7 : 1.0,
     ttsProvider,
     edgeVoice,

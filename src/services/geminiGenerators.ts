@@ -1,4 +1,4 @@
-import { GoogleGenAI, Type, type Part, type Schema } from '@google/genai';
+import { GoogleGenAI, ThinkingLevel, Type, type Part, type Schema } from '@google/genai';
 import { EDGE_CHINESE_VOICES } from '../data/curriculum';
 import type {
   EdgeChineseVoice,
@@ -12,7 +12,7 @@ import type {
   UiLanguage,
   WordViExplanation,
 } from '../types/tutor';
-import { DEFAULT_GEMINI_MODEL } from './geminiAudio';
+import { buildThinkingConfig, DEFAULT_GEMINI_MODEL } from './geminiAudio';
 
 const VALID_EDGE_VOICES = new Set<string>(EDGE_CHINESE_VOICES.map((v) => v.id));
 
@@ -303,13 +303,14 @@ Requirements:
 
   try {
     const ai = new GoogleGenAI({ apiKey: trimmedKey });
+    const thinkingConfig = buildThinkingConfig(activeModel, ThinkingLevel.LOW);
     const response = await ai.models.generateContent({
       model: activeModel,
       contents: [{ role: 'user', parts }],
       config: {
         responseMimeType: 'application/json',
         responseSchema: ROLEPLAY_GENERATOR_SCHEMA,
-        temperature: 0.7,
+        ...(thinkingConfig ? { thinkingConfig } : {}),
       },
     });
 
@@ -387,7 +388,9 @@ Mỗi câu dài 8-18 chữ Hán, Pinyin chuẩn có dấu thanh điệu (ghi rõ
       config: {
         responseMimeType: 'application/json',
         responseSchema: SHADOWING_DRILLS_SCHEMA,
-        temperature: 0.7,
+        ...(buildThinkingConfig(activeModel, ThinkingLevel.LOW)
+          ? { thinkingConfig: buildThinkingConfig(activeModel, ThinkingLevel.LOW) }
+          : {}),
       },
     });
 
@@ -496,7 +499,9 @@ Yêu cầu:
       config: {
         responseMimeType: 'application/json',
         responseSchema: LISTENING_STORY_SCHEMA,
-        temperature: 0.7,
+        ...(buildThinkingConfig(activeModel, ThinkingLevel.LOW)
+          ? { thinkingConfig: buildThinkingConfig(activeModel, ThinkingLevel.LOW) }
+          : {}),
       },
     });
 
@@ -619,7 +624,9 @@ Hãy trả về JSON chuẩn gồm:
       config: {
         responseMimeType: 'application/json',
         responseSchema: GRAMMAR_QA_SCHEMA,
-        temperature: 0.3,
+        ...(buildThinkingConfig(activeModel, ThinkingLevel.LOW)
+          ? { thinkingConfig: buildThinkingConfig(activeModel, ThinkingLevel.LOW) }
+          : {}),
       },
     });
 
@@ -706,7 +713,9 @@ Trả về JSON: nghĩa tiếng Việt sát ngữ cảnh nhất (meaningVi), s�
       config: {
         responseMimeType: 'application/json',
         responseSchema: WORD_VI_SCHEMA,
-        temperature: 0.2,
+        ...(buildThinkingConfig(activeModel, ThinkingLevel.LOW)
+          ? { thinkingConfig: buildThinkingConfig(activeModel, ThinkingLevel.LOW) }
+          : {}),
       },
     });
 

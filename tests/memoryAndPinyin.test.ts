@@ -10,6 +10,7 @@ import {
 } from '../src/hooks/useConversationMemory';
 import {
   comparePinyinPronunciation,
+  isToneSandhiApplied,
   parsePinyinSyllable,
 } from '../src/utils/pinyinAnalyzer';
 import type { ConversationThreadState } from '../src/types/tutor';
@@ -63,6 +64,74 @@ describe('pinyinAnalyzer deterministic checks', () => {
       isCorrect: false,
       errorType: 'initial',
     });
+  });
+
+  it('handles ordinal/number 一, A不A/A一A neutral sandhi, erhua, u: -> ü, and natural neutral compounds', () => {
+    // 第一天: ordinal 一 keeps Tone 1 (yī); Tone 4 (yì) is wrong here
+    const diyitian = [
+      { hanzi: '第', expected_pinyin: 'dì' },
+      { hanzi: '一', expected_pinyin: 'yī' },
+      { hanzi: '天', expected_pinyin: 'tiān' },
+    ];
+    expect(comparePinyinPronunciation(diyitian, 1, 'yī').isCorrect).toBe(true);
+    expect(comparePinyinPronunciation(diyitian, 1, 'yì')).toMatchObject({
+      isCorrect: false,
+      errorType: 'tone',
+    });
+
+    // 星期一我...: Monday 一 keeps Tone 1 even before Tone 3 我
+    const xingqiyi = [
+      { hanzi: '星', expected_pinyin: 'xīng' },
+      { hanzi: '期', expected_pinyin: 'qī' },
+      { hanzi: '一', expected_pinyin: 'yī' },
+      { hanzi: '我', expected_pinyin: 'wǒ' },
+    ];
+    expect(comparePinyinPronunciation(xingqiyi, 2, 'yī').isCorrect).toBe(true);
+
+    // 好不好 / 看一看: A不A & A一A allow neutral tone
+    const haobuhao = [
+      { hanzi: '好', expected_pinyin: 'hǎo' },
+      { hanzi: '不', expected_pinyin: 'bù' },
+      { hanzi: '好', expected_pinyin: 'hǎo' },
+    ];
+    expect(comparePinyinPronunciation(haobuhao, 1, 'bu').isCorrect).toBe(true);
+    const kanyikan = [
+      { hanzi: '看', expected_pinyin: 'kàn' },
+      { hanzi: '一', expected_pinyin: 'yī' },
+      { hanzi: '看', expected_pinyin: 'kàn' },
+    ];
+    expect(comparePinyinPronunciation(kanyikan, 1, 'yi').isCorrect).toBe(true);
+
+    // CC-CEDICT u: notation & Erhua normalization
+    expect(parsePinyinSyllable('nu:3')).toMatchObject({ initial: 'n', final: 'ü', tone: 3 });
+    expect(parsePinyinSyllable('diǎnr')).toMatchObject({
+      initial: 'd',
+      final: 'ian',
+      tone: 3,
+      hasErhua: true,
+    });
+    expect(parsePinyinSyllable('ér')).toMatchObject({
+      initial: '',
+      final: 'er',
+      tone: 2,
+      hasErhua: false,
+    });
+
+    // Natural neutral 2nd syllable (名字 míngzi, 谢谢 xièxie)
+    const mingzi = [
+      { hanzi: '名', expected_pinyin: 'míng' },
+      { hanzi: '字', expected_pinyin: 'zì' },
+    ];
+    expect(comparePinyinPronunciation(mingzi, 1, 'zi').isCorrect).toBe(true);
+    expect(comparePinyinPronunciation(mingzi, 1, 'zī').isCorrect).toBe(false);
+
+    // isToneSandhiApplied distinguishes true sandhi vs identical tone
+    const nihao = [
+      { hanzi: '你', expected_pinyin: 'nǐ' },
+      { hanzi: '好', expected_pinyin: 'hǎo' },
+    ];
+    expect(isToneSandhiApplied(nihao, 0, 'ní')).toBe(true);
+    expect(isToneSandhiApplied(nihao, 1, 'hǎo')).toBe(false);
   });
 });
 
