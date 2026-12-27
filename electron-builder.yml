@@ -1,0 +1,43 @@
+appId: com.aichinesetutor.desktop
+productName: AI Chinese Speaking Tutor
+directories:
+  output: release
+publish:
+  - provider: github
+    owner: MareTNight
+    repo: Chinese-Speaking-Ai-Tutor
+    releaseType: release
+files:
+  - dist/**/*
+  - dist-electron/**/*
+  - assets/icon.ico
+  - assets/icon.png
+  - package.json
+extraResources:
+  - from: resources/dictionaries
+    to: dictionaries
+    filter:
+      - "*.gz"
+asar: true
+win:
+  target:
+    - target: nsis
+      arch:
+        - x64
+  icon: assets/icon.ico
+  signAndEditExecutable: false
+  verifyUpdateCodeSignature: false
+nsis:
+  oneClick: true
+  perMachine: false
+  allowToChangeInstallationDirectory: false
+  deleteAppDataOnUninstall: false
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: AI Chinese Speaking Tutor
+  installerIcon: assets/icon.ico
+  uninstallerIcon: assets/icon.ico
+  runAfterFinish: true
+  artifactName: AI-Chinese-Speaking-Tutor-Setup-${version}.exe
+portable:
+  artifactName: AI-Chinese-Speaking-Tutor-Portable-${version}.exe
