@@ -5,19 +5,23 @@ import type { UiLanguage } from '../types/tutor';
 import {
   computeRms,
   detectPitchHz,
-  MIN_SPEECH_RMS,
   normalizePitchToUnit,
 } from '../utils/pitchDetector';
 
 export const MIN_RECORDING_SECONDS = 0.8;
 export const MAX_RECORDING_SECONDS = 30;
+/** Ngưỡng RMS tối thiểu để lọc micro bị tắt tiếng hoàn toàn, vẫn cho phép giọng đọc nhỏ/xa mic */
+export const MIN_RECORDING_RMS = 0.0045;
+export const MIN_RUNNING_ANALYSER_FRAMES = 5;
 export const WAVEFORM_BAR_COUNT = 28;
 export const PITCH_HISTORY_POINTS = 72;
+const MAX_RETAINED_AUDIO_URLS = 24;
 
 export const AUDIO_MIME_CANDIDATES = [
   'audio/webm;codecs=opus',
   'audio/webm',
   'audio/mp4',
+  'audio/ogg;codecs=opus',
 ] as const;
 
 export interface RecordingResult {
@@ -31,6 +35,8 @@ export interface UseAudioRecorderOptions {
   disabled?: boolean;
   spacebarEnabled?: boolean;
   uiLanguage?: UiLanguage;
+  /** Giữ lại các blob URL của các lượt nói trước (cho Roleplay / Chat AI) để nghe lại từng lượt */
+  retainPreviousAudioUrls?: boolean;
   onBeforeStart?: () => void;
   onRecordingComplete: (result: RecordingResult) => void;
 }
@@ -71,6 +77,7 @@ export function useAudioRecorder({
   disabled = false,
   spacebarEnabled = true,
   uiLanguage = 'vi',
+  retainPreviousAudioUrls = false,
   onBeforeStart,
   onRecordingComplete,
 }: UseAudioRecorderOptions) {
@@ -79,6 +86,9 @@ export function useAudioRecorder({
   tRecRef.current = tRec;
   const onBeforeStartRef = useRef(onBeforeStart);
   onBeforeStartRef.current = onBeforeStart;
+  const retainPreviousRef = useRef(retainPreviousAudioUrls);
+  retainPreviousRef.current = retainPreviousAudioUrls;
+
   const [isRecording, setIsRecording] = useState(false);
   const [isSpaceHeld, setIsSpaceHeld] = useState(false);
   const [durationSec, setDurationSec] = useState(0);
@@ -91,6 +101,7 @@ export function useAudioRecorder({
   const [cancelNotice, setCancelNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  const isMountedRef = useRef<boolean>(true);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const audioContextRef = useRef<AudioContext | null>(null);
@@ -105,9 +116,9 @@ export function useAudioRecorder({
   const isCancelledRef = useRef<boolean>(false);
   const cancelNoticeTimerRef = useRef<number | null>(null);
   const peakRmsRef = useRef<number>(0);
-  const hasAnalyserRef = useRef<boolean>(false);
+  const runningAnalyserFramesRef = useRef<number>(0);
   const pitchFrameCounterRef = useRef<number>(0);
-  const lastAudioUrlRef = useRef<string | null>(null);
+  const retainedAudioUrlsRef = useRef<string[]>([]);
   const onCompleteRef = useRef(onRecordingComplete);
 
   useEffect(() => {
@@ -120,11 +131,14 @@ export function useAudioRecorder({
       timerIntervalRef.current = null;
     }
     if (rafIdRef.current !== null) {
-      window.cancelAnimationFrame(rafIdRef.current);
+      window.cancelAnimationFrame?.(rafIdRef.current);
       rafIdRef.current = null;
     }
     if (streamRef.current) {
-      streamRef.current.getTracks().forEach((track) => track.stop());
+      streamRef.current.getTracks().forEach((track) => {
+        track.onended = null;
+        track.stop();
+      });
       streamRef.current = null;
     }
     if (audioContextRef.current) {
@@ -134,7 +148,9 @@ export function useAudioRecorder({
       audioContextRef.current = null;
     }
     analyserRef.current = null;
-    setAudioLevels(IDLE_LEVELS);
+    if (isMountedRef.current) {
+      setAudioLevels(IDLE_LEVELS);
+    }
   }, []);
 
   const stopRecording = useCallback(() => {
@@ -173,7 +189,9 @@ export function useAudioRecorder({
     }
     setCancelNotice(tRecRef.current.cancelledNotice);
     cancelNoticeTimerRef.current = window.setTimeout(() => {
-      setCancelNotice(null);
+      if (isMountedRef.current) {
+        setCancelNotice(null);
+      }
       cancelNoticeTimerRef.current = null;
     }, 2400);
   }, [cleanupHardware]);
@@ -200,33 +218,75 @@ export function useAudioRecorder({
     setCancelNotice(null);
     setPitchHistory([]);
     peakRmsRef.current = 0;
-    hasAnalyserRef.current = false;
+    runningAnalyserFramesRef.current = 0;
     pitchFrameCounterRef.current = 0;
     isCancelledRef.current = false;
     isStartingRef.current = true;
     stopRequestedBeforeStartRef.current = false;
 
+    // Tạo và đánh thức AudioContext ngay trong luồng user-gesture đồng bộ
+    // để tránh bị Android WebView / Safari khóa ở trạng thái 'suspended' sau các lệnh await.
+    let prewarmedCtx: AudioContext | null = null;
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (AudioCtx) {
+      try {
+        prewarmedCtx = new AudioCtx();
+        if (prewarmedCtx.state === 'suspended' && typeof prewarmedCtx.resume === 'function') {
+          void prewarmedCtx.resume().catch(() => {
+            // Sẽ kiểm tra lại state thực tế trước khi bật lọc im lặng
+          });
+        }
+      } catch {
+        prewarmedCtx = null;
+      }
+    }
+
+    const closePrewarmedCtx = () => {
+      if (prewarmedCtx && prewarmedCtx !== audioContextRef.current) {
+        prewarmedCtx.close().catch(() => {});
+        prewarmedCtx = null;
+      }
+    };
+
     try {
       const granted = await ensureMicrophonePermission();
+      if (!isMountedRef.current || stopRequestedBeforeStartRef.current) {
+        closePrewarmedCtx();
+        stopRequestedBeforeStartRef.current = false;
+        isCancelledRef.current = false;
+        return;
+      }
       if (!granted) {
+        closePrewarmedCtx();
         setError(tRecRef.current.errPermission);
-        isStartingRef.current = false;
         return;
       }
 
-      const stream = await navigator.mediaDevices.getUserMedia({
-        audio: {
-          echoCancellation: true,
-          noiseSuppression: true,
-          autoGainControl: true,
-          channelCount: { ideal: 1 },
-          sampleRate: { ideal: 48000 },
-        },
-      });
+      let stream: MediaStream;
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          audio: {
+            echoCancellation: true,
+            noiseSuppression: true,
+            autoGainControl: true,
+            channelCount: { ideal: 1 },
+            sampleRate: { ideal: 48000 },
+          },
+        });
+      } catch (constraintErr) {
+        const name = constraintErr instanceof DOMException ? constraintErr.name : '';
+        if (name === 'OverconstrainedError') {
+          stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        } else {
+          throw constraintErr;
+        }
+      }
 
-      if (stopRequestedBeforeStartRef.current) {
+      if (!isMountedRef.current || stopRequestedBeforeStartRef.current) {
         stream.getTracks().forEach((track) => track.stop());
-        isStartingRef.current = false;
+        closePrewarmedCtx();
         stopRequestedBeforeStartRef.current = false;
         isCancelledRef.current = false;
         return;
@@ -254,68 +314,87 @@ export function useAudioRecorder({
       mediaRecorderRef.current = recorder;
       chunksRef.current = [];
 
-      // Thiết lập Web Audio API AnalyserNode cho sóng âm + tách cao độ thanh điệu F0
-      const AudioCtx =
-        window.AudioContext ||
-        (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-      if (AudioCtx) {
-        const ctx = new AudioCtx();
-        const source = ctx.createMediaStreamSource(stream);
-        const analyser = ctx.createAnalyser();
-        analyser.fftSize = 2048;
-        analyser.smoothingTimeConstant = 0.72;
-        source.connect(analyser);
-        audioContextRef.current = ctx;
-        analyserRef.current = analyser;
-        hasAnalyserRef.current = true;
-
-        const freqData = new Uint8Array(analyser.frequencyBinCount);
-        const timeData = new Float32Array(analyser.fftSize);
-
-        const updateVisualizers = () => {
-          if (!analyserRef.current || !audioContextRef.current) return;
-
-          analyserRef.current.getByteFrequencyData(freqData);
-          analyserRef.current.getFloatTimeDomainData(timeData);
-
-          // Theo dõi năng lượng RMS để chặn bản thu hoàn toàn im lặng
-          const rms = computeRms(timeData);
-          if (rms > peakRmsRef.current) {
-            peakRmsRef.current = rms;
+      // Nếu phần cứng micro ngắt đột ngột (ngắt tai nghe Bluetooth / có cuộc gọi tới), dừng gọn
+      stream.getAudioTracks().forEach((track) => {
+        track.onended = () => {
+          if (mediaRecorderRef.current === recorder && recorder.state === 'recording') {
+            recorder.stop();
           }
-
-          // Cập nhật sóng âm tần số
-          const usableBins = Math.max(1, Math.floor(freqData.length * 0.25));
-          const step = usableBins / WAVEFORM_BAR_COUNT;
-          const nextLevels: number[] = [];
-          for (let i = 0; i < WAVEFORM_BAR_COUNT; i++) {
-            const start = Math.floor(i * step);
-            const end = Math.max(start + 1, Math.floor((i + 1) * step));
-            let sum = 0;
-            for (let j = start; j < end && j < freqData.length; j++) {
-              sum += freqData[j];
-            }
-            const avg = sum / Math.max(1, end - start) / 255;
-            nextLevels.push(Math.max(0.08, Math.min(1, avg * 1.45)));
-          }
-          setAudioLevels(nextLevels);
-
-          // Lấy mẫu cao độ F0 mỗi 2 khung (~30Hz) để vẽ đường cong thanh điệu mượt
-          pitchFrameCounterRef.current += 1;
-          if (pitchFrameCounterRef.current % 2 === 0) {
-            const hz = detectPitchHz(timeData, audioContextRef.current.sampleRate);
-            const unitPitch = normalizePitchToUnit(hz);
-            setPitchHistory((prev) => {
-              const next = [...prev, unitPitch];
-              return next.length > PITCH_HISTORY_POINTS
-                ? next.slice(next.length - PITCH_HISTORY_POINTS)
-                : next;
-            });
-          }
-
-          rafIdRef.current = window.requestAnimationFrame(updateVisualizers);
         };
-        rafIdRef.current = window.requestAnimationFrame(updateVisualizers);
+      });
+
+      // Thiết lập Web Audio API AnalyserNode cho sóng âm + tách cao độ thanh điệu F0
+      if (prewarmedCtx) {
+        try {
+          if (prewarmedCtx.state === 'suspended' && typeof prewarmedCtx.resume === 'function') {
+            void prewarmedCtx.resume().catch(() => {});
+          }
+          const source = prewarmedCtx.createMediaStreamSource(stream);
+          const analyser = prewarmedCtx.createAnalyser();
+          analyser.fftSize = 2048;
+          analyser.smoothingTimeConstant = 0.72;
+          source.connect(analyser);
+          audioContextRef.current = prewarmedCtx;
+          analyserRef.current = analyser;
+
+          const freqData = new Uint8Array(analyser.frequencyBinCount);
+          const timeData = new Float32Array(analyser.fftSize);
+
+          const updateVisualizers = () => {
+            if (!analyserRef.current || !audioContextRef.current) return;
+
+            const isCtxRunning =
+              audioContextRef.current.state === 'running' ||
+              audioContextRef.current.state === undefined;
+
+            analyserRef.current.getByteFrequencyData(freqData);
+            analyserRef.current.getFloatTimeDomainData(timeData);
+
+            // Chỉ đo RMS lọc im lặng khi AudioContext thực sự đang ở trạng thái 'running'
+            // (tránh báo nhầm im lặng khi mobile WebView treo AudioContext ở 'suspended')
+            if (isCtxRunning) {
+              runningAnalyserFramesRef.current += 1;
+              const rms = computeRms(timeData);
+              if (rms > peakRmsRef.current) {
+                peakRmsRef.current = rms;
+              }
+            }
+
+            // Cập nhật sóng âm tần số
+            const usableBins = Math.max(1, Math.floor(freqData.length * 0.25));
+            const step = usableBins / WAVEFORM_BAR_COUNT;
+            const nextLevels: number[] = [];
+            for (let i = 0; i < WAVEFORM_BAR_COUNT; i++) {
+              const start = Math.floor(i * step);
+              const end = Math.max(start + 1, Math.floor((i + 1) * step));
+              let sum = 0;
+              for (let j = start; j < end && j < freqData.length; j++) {
+                sum += freqData[j];
+              }
+              const avg = sum / Math.max(1, end - start) / 255;
+              nextLevels.push(Math.max(0.08, Math.min(1, avg * 1.45)));
+            }
+            setAudioLevels(nextLevels);
+
+            // Lấy mẫu cao độ F0 mỗi 2 khung (~30Hz) để vẽ đường cong thanh điệu mượt
+            pitchFrameCounterRef.current += 1;
+            if (isCtxRunning && pitchFrameCounterRef.current % 2 === 0) {
+              const hz = detectPitchHz(timeData, audioContextRef.current.sampleRate);
+              const unitPitch = normalizePitchToUnit(hz);
+              setPitchHistory((prev) => {
+                const next = [...prev, unitPitch];
+                return next.length > PITCH_HISTORY_POINTS
+                  ? next.slice(next.length - PITCH_HISTORY_POINTS)
+                  : next;
+              });
+            }
+
+            rafIdRef.current = window.requestAnimationFrame(updateVisualizers);
+          };
+          rafIdRef.current = window.requestAnimationFrame(updateVisualizers);
+        } catch {
+          closePrewarmedCtx();
+        }
       }
 
       recorder.ondataavailable = (event) => {
@@ -331,11 +410,14 @@ export function useAudioRecorder({
         const rawMime = recorder.mimeType || supportedMime || 'audio/webm';
         const recordedChunks = chunksRef.current;
         const measuredPeakRms = peakRmsRef.current;
-        const usedAnalyser = hasAnalyserRef.current;
+        const sampledRunningFrames = runningAnalyserFramesRef.current;
         chunksRef.current = [];
         mediaRecorderRef.current = null;
 
         cleanupHardware();
+        if (!isMountedRef.current) {
+          return;
+        }
         setIsRecording(false);
         setIsSpaceHeld(false);
         spaceHoldActiveRef.current = false;
@@ -351,7 +433,11 @@ export function useAudioRecorder({
           return;
         }
 
-        if (usedAnalyser && measuredPeakRms < MIN_SPEECH_RMS) {
+        // Chỉ chặn im lặng khi Analyser thực sự đã thu được >= 5 khung ở trạng thái running
+        if (
+          sampledRunningFrames >= MIN_RUNNING_ANALYSER_FRAMES &&
+          measuredPeakRms < MIN_RECORDING_RMS
+        ) {
           setError(tRecRef.current.errSilence);
           return;
         }
@@ -367,11 +453,17 @@ export function useAudioRecorder({
           return;
         }
 
-        if (lastAudioUrlRef.current) {
-          URL.revokeObjectURL(lastAudioUrlRef.current);
-        }
         const audioUrl = URL.createObjectURL(blob);
-        lastAudioUrlRef.current = audioUrl;
+        if (!retainPreviousRef.current) {
+          retainedAudioUrlsRef.current.forEach((oldUrl) => URL.revokeObjectURL(oldUrl));
+          retainedAudioUrlsRef.current = [audioUrl];
+        } else {
+          retainedAudioUrlsRef.current.push(audioUrl);
+          while (retainedAudioUrlsRef.current.length > MAX_RETAINED_AUDIO_URLS) {
+            const evicted = retainedAudioUrlsRef.current.shift();
+            if (evicted) URL.revokeObjectURL(evicted);
+          }
+        }
         setLastAudioUrl(audioUrl);
 
         onCompleteRef.current({
@@ -383,10 +475,15 @@ export function useAudioRecorder({
       };
 
       recorder.onerror = () => {
+        mediaRecorderRef.current = null;
+        spaceHoldActiveRef.current = false;
         cleanupHardware();
-        setIsRecording(false);
-        setDurationSec(0);
-        setError(tRecRef.current.errGeneric);
+        if (isMountedRef.current) {
+          setIsRecording(false);
+          setIsSpaceHeld(false);
+          setDurationSec(0);
+          setError(tRecRef.current.errGeneric);
+        }
       };
 
       startTimeRef.current = performance.now();
@@ -406,14 +503,21 @@ export function useAudioRecorder({
         }
       }, 50);
     } catch (err) {
+      closePrewarmedCtx();
+      mediaRecorderRef.current = null;
+      spaceHoldActiveRef.current = false;
       cleanupHardware();
+      if (!isMountedRef.current) return;
       setIsRecording(false);
+      setIsSpaceHeld(false);
       setDurationSec(0);
       const errName = err instanceof DOMException ? err.name : '';
       if (errName === 'NotAllowedError' || errName === 'PermissionDeniedError') {
         setError(tRecRef.current.errPermission);
       } else if (errName === 'NotFoundError') {
         setError(tRecRef.current.errNoMic);
+      } else if (errName === 'NotReadableError' || errName === 'AbortError') {
+        setError(tRecRef.current.errMicBusy);
       } else {
         setError(tRecRef.current.errStartFailed);
       }
@@ -423,7 +527,7 @@ export function useAudioRecorder({
   }, [cleanupHardware, disabled]);
 
   const toggleRecording = useCallback(() => {
-    if (isRecording) {
+    if (isRecording || isStartingRef.current) {
       stopRecording();
     } else {
       void startRecording();
@@ -437,8 +541,11 @@ export function useAudioRecorder({
     }
 
     const handleKeyDown = (event: KeyboardEvent) => {
-      // Nhấn Esc khi đang ghi âm để hủy bỏ ngay lập tức
-      if (event.key === 'Escape' && mediaRecorderRef.current?.state === 'recording') {
+      // Nhấn Esc khi đang ghi âm (hoặc đang khởi động micro) để hủy bỏ ngay lập tức
+      if (
+        event.key === 'Escape' &&
+        (isStartingRef.current || mediaRecorderRef.current?.state === 'recording')
+      ) {
         event.preventDefault();
         cancelRecording();
         return;
@@ -449,7 +556,11 @@ export function useAudioRecorder({
       if (isEditableElement(event.target)) return;
 
       event.preventDefault();
-      if (!spaceHoldActiveRef.current && mediaRecorderRef.current?.state !== 'recording') {
+      if (
+        !spaceHoldActiveRef.current &&
+        !isStartingRef.current &&
+        mediaRecorderRef.current?.state !== 'recording'
+      ) {
         spaceHoldActiveRef.current = true;
         setIsSpaceHeld(true);
         void startRecording();
@@ -485,7 +596,10 @@ export function useAudioRecorder({
   }, [cancelRecording, disabled, spacebarEnabled, startRecording, stopRecording]);
 
   useEffect(() => {
+    isMountedRef.current = true;
     return () => {
+      isMountedRef.current = false;
+      stopRequestedBeforeStartRef.current = true;
       if (cancelNoticeTimerRef.current !== null) {
         window.clearTimeout(cancelNoticeTimerRef.current);
       }
@@ -494,9 +608,8 @@ export function useAudioRecorder({
         mediaRecorderRef.current.stop();
       }
       cleanupHardware();
-      if (lastAudioUrlRef.current) {
-        URL.revokeObjectURL(lastAudioUrlRef.current);
-      }
+      retainedAudioUrlsRef.current.forEach((url) => URL.revokeObjectURL(url));
+      retainedAudioUrlsRef.current = [];
     };
   }, [cleanupHardware]);
 

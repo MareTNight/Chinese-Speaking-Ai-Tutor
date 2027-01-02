@@ -33,12 +33,58 @@ jobs:
           npm run typecheck
           npm test
 
-      - name: Build & Publish Windows NSIS Setup .exe + Auto-Update manifest (latest.yml)
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build Windows NSIS Setup .exe + latest.yml
         run: |
           npm run build
-          npx electron-builder --win nsis --config electron-builder.yml --publish always
+          npx electron-builder --win nsis --config electron-builder.yml --publish never
+
+      - name: Publish Single Atomic GitHub Release (Windows .exe + blockmap + latest.yml)
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: |
+          APP_VER=$(node -p "require('./package.json').version")
+          TAG_NAME="${GITHUB_REF_NAME}"
+          if [[ "$TAG_NAME" != v* ]]; then
+            TAG_NAME="v${APP_VER}"
+          fi
+          if ! gh release view "$TAG_NAME" >/dev/null 2>&1; then
+            gh release create "$TAG_NAME" --title "AI Chinese Speaking Tutor ${TAG_NAME}" --generate-notes
+          fi
+          EXE_FILE="release/AI-Chinese-Speaking-Tutor-Setup-${APP_VER}.exe"
+          BLOCKMAP_FILE="${EXE_FILE}.blockmap"
+          LATEST_YML="release/latest.yml"
+          FILES=("$EXE_FILE" "$LATEST_YML")
+          if [ -f "$BLOCKMAP_FILE" ]; then
+            FILES+=("$BLOCKMAP_FILE")
+          fi
+          gh release upload "$TAG_NAME" "${FILES[@]}" --clobber
+
+          # Clean up any legacy duplicate .blockmap-only ghost releases created by older electron-builder runs
+          node -e '
+            const { execSync } = require("node:child_process");
+            const repo = process.env.REPO;
+            const raw = execSync(`gh api repos/${repo}/releases?per_page=30`, { encoding: "utf8" });
+            const rels = JSON.parse(raw);
+            const byTag = new Map();
+            for (const r of rels) {
+              if (!byTag.has(r.tag_name)) byTag.set(r.tag_name, []);
+              byTag.get(r.tag_name).push(r);
+            }
+            for (const [tag, list] of byTag.entries()) {
+              if (list.length <= 1) continue;
+              for (const r of list) {
+                const names = (r.assets || []).map((a) => a.name || "");
+                const isGhostBlockmapOnly =
+                  names.length > 0 && names.every((n) => n.endsWith(".blockmap"));
+                if (isGhostBlockmapOnly) {
+                  console.log(`Removing duplicate blockmap-only ghost release id=${r.id} (${tag})`);
+                  execSync(`gh api -X DELETE repos/${repo}/releases/${r.id}`, { stdio: "inherit" });
+                }
+              }
+            }
+          '
 
   release-android:
     needs: release-windows

@@ -17,8 +17,8 @@ export const APP_VERSION: string =
 
 export const GITHUB_RELEASES_URL =
   'https://github.com/MareTNight/Chinese-Speaking-Ai-Tutor/releases/latest';
-const GITHUB_LATEST_API_URL =
-  'https://api.github.com/repos/MareTNight/Chinese-Speaking-Ai-Tutor/releases/latest';
+const GITHUB_RELEASES_API_URL =
+  'https://api.github.com/repos/MareTNight/Chinese-Speaking-Ai-Tutor/releases?per_page=10';
 
 interface NativeChineseTtsPluginInterface {
   synthesize(options: DesktopTtsRequest): Promise<DesktopTtsResponse>;
@@ -129,7 +129,7 @@ export async function checkAndroidGitHubUpdate(): Promise<AppUpdateState> {
   try {
     const controller = new AbortController();
     const timer = window.setTimeout(() => controller.abort(), 10_000);
-    const res = await fetch(GITHUB_LATEST_API_URL, {
+    const res = await fetch(GITHUB_RELEASES_API_URL, {
       headers: { Accept: 'application/vnd.github+json' },
       signal: controller.signal,
     });
@@ -144,15 +144,26 @@ export async function checkAndroidGitHubUpdate(): Promise<AppUpdateState> {
       };
     }
 
-    const data = (await res.json()) as {
+    type ReleaseItem = {
       tag_name?: string;
       html_url?: string;
+      draft?: boolean;
+      prerelease?: boolean;
       assets?: Array<{ name?: string; browser_download_url?: string }>;
     };
 
-    const latestVersion = (data.tag_name ?? '').replace(/^v/i, '').trim();
-    const apkAsset = data.assets?.find((a) => a.name?.toLowerCase().endsWith('.apk'));
-    const downloadUrl = apkAsset?.browser_download_url || data.html_url || GITHUB_RELEASES_URL;
+    const releases = (await res.json()) as ReleaseItem[];
+    const published = Array.isArray(releases)
+      ? releases.filter((r) => !r.draft && !r.prerelease)
+      : [];
+    // Ưu tiên chọn bản phát hành mới nhất thực sự có file .apk
+    const target =
+      published.find((r) => r.assets?.some((a) => a.name?.toLowerCase().endsWith('.apk'))) ??
+      published[0];
+
+    const latestVersion = (target?.tag_name ?? '').replace(/^v/i, '').trim();
+    const apkAsset = target?.assets?.find((a) => a.name?.toLowerCase().endsWith('.apk'));
+    const downloadUrl = apkAsset?.browser_download_url || target?.html_url || GITHUB_RELEASES_URL;
 
     if (latestVersion && compareSemver(latestVersion, APP_VERSION) > 0) {
       return {
@@ -166,7 +177,7 @@ export async function checkAndroidGitHubUpdate(): Promise<AppUpdateState> {
     return {
       status: 'not-available',
       currentVersion: APP_VERSION,
-      releaseUrl: data.html_url || GITHUB_RELEASES_URL,
+      releaseUrl: target?.html_url || GITHUB_RELEASES_URL,
     };
   } catch (err) {
     return {

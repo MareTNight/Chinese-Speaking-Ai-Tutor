@@ -342,6 +342,7 @@ export function RoleplayView({
     disabled: isAnalyzing || isSettingsOpen || isGeneratorOpen,
     spacebarEnabled: !isSettingsOpen && !isGeneratorOpen,
     uiLanguage,
+    retainPreviousAudioUrls: true,
     onBeforeStart: onStopTts,
     onRecordingComplete: handleRecordingComplete,
   });

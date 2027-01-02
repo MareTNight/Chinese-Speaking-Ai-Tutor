@@ -144,6 +144,7 @@ export interface UiTranslations {
     errGeneric: string;
     errPermission: string;
     errNoMic: string;
+    errMicBusy: string;
     errStartFailed: string;
   };
   compareBar: {
@@ -656,7 +657,9 @@ const VI: UiTranslations = {
     errEmptyBlob: 'Bản thu bị trống. Vui lòng thử ghi âm lại.',
     errGeneric: 'Đã xảy ra lỗi trong quá trình ghi âm. Vui lòng thử lại.',
     errPermission: 'Bạn chưa cấp quyền sử dụng micro. Hãy bật quyền micro trên hệ thống.',
-    errNoMic: 'Không tìm thấy thiết bị micro trên máy tính của bạn.',
+    errNoMic: 'Không tìm thấy thiết bị micro trên thiết bị của bạn.',
+    errMicBusy:
+      'Micro đang được ứng dụng khác sử dụng hoặc tạm thời không truy cập được. Hãy đóng ứng dụng khác rồi thử lại.',
     errStartFailed: 'Không thể khởi động micro. Vui lòng kiểm tra lại thiết bị âm thanh.',
   },
   compareBar: {
@@ -1210,7 +1213,9 @@ const EN: UiTranslations = {
     errEmptyBlob: 'Recorded audio was empty. Please try recording again.',
     errGeneric: 'An error occurred during recording. Please try again.',
     errPermission: 'Microphone permission was denied. Please allow microphone access in system settings.',
-    errNoMic: 'No microphone device was found on your computer.',
+    errNoMic: 'No microphone device was found on your device.',
+    errMicBusy:
+      'Your microphone is currently busy or used by another app. Close other audio apps and try again.',
     errStartFailed: 'Could not start microphone. Please check your audio input device.',
   },
   compareBar: {

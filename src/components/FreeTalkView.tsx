@@ -368,6 +368,7 @@ export function FreeTalkView({
     disabled: isAnalyzing || isSettingsOpen,
     spacebarEnabled: !isSettingsOpen,
     uiLanguage,
+    retainPreviousAudioUrls: true,
     onBeforeStart: onStopTts,
     onRecordingComplete: handleRecordingComplete,
   });
