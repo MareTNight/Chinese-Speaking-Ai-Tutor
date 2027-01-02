@@ -411,11 +411,11 @@ export function ReviewNotebookView({
         <div
           role="dialog"
           aria-modal="true"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-stone-950/55 p-4 backdrop-blur-xs"
+          className="fixed inset-0 z-50 flex items-end justify-center bg-stone-950/55 p-0 backdrop-blur-xs sm:items-center sm:p-4"
           onClick={() => setStrokeModalWord(null)}
         >
           <div
-            className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-stone-200 bg-white p-5 shadow-2xl animate-fade-in dark:border-stone-700 dark:bg-[#161B24]"
+            className="max-h-[90dvh] w-full max-w-lg overflow-y-auto rounded-t-3xl border border-stone-200 bg-white p-4 pb-safe shadow-2xl animate-fade-in sm:rounded-2xl sm:p-5 dark:border-stone-700 dark:bg-[#161B24]"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="mb-3 flex items-center justify-between gap-2 border-b border-stone-100 pb-3 dark:border-stone-800">

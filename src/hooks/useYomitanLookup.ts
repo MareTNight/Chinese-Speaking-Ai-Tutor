@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { lookupOfflineCedict } from '../services/platformRuntime';
 import type { CedictLookupResult } from '../types/tutor';
-import { fallbackCedictLookup } from '../utils/cedictFallback';
 
 const CJK_CHAR_RE = /[\u3400-\u9fff\uf900-\ufaff]/;
 
@@ -162,13 +162,18 @@ export function extractChineseContextAtPoint(
 export function useYomitanLookup({
   enabled = true,
   shiftHoverEnabled = true,
+  tapLookupMode = false,
 }: {
   enabled?: boolean;
   shiftHoverEnabled?: boolean;
+  tapLookupMode?: boolean;
 }) {
   const [popup, setPopup] = useState<YomitanPopupState | null>(null);
   const lastLookupSigRef = useRef<string>('');
   const hoverTimerRef = useRef<number | null>(null);
+  const longPressTimerRef = useRef<number | null>(null);
+  const longPressTriggeredRef = useRef(false);
+  const touchStartPosRef = useRef<{ x: number; y: number } | null>(null);
 
   const closePopup = useCallback(() => {
     setPopup(null);
@@ -188,9 +193,7 @@ export function useYomitanLookup({
       lastLookupSigRef.current = sig;
 
       try {
-        const result = window.desktopRuntime?.lookupCedict
-          ? await window.desktopRuntime.lookupCedict(ctx.text, ctx.offset)
-          : fallbackCedictLookup(ctx.text, ctx.offset);
+        const result = await lookupOfflineCedict(ctx.text, ctx.offset);
 
         if (result.matches.length > 0 || result.queryText.length > 0) {
           setPopup({
@@ -212,18 +215,84 @@ export function useYomitanLookup({
   useEffect(() => {
     if (!enabled) return;
 
+    const clearLongPress = () => {
+      if (longPressTimerRef.current !== null) {
+        window.clearTimeout(longPressTimerRef.current);
+        longPressTimerRef.current = null;
+      }
+    };
+
     const handleClickCapture = (event: MouseEvent) => {
-      if (!event.shiftKey) return;
       const target = event.target as HTMLElement | null;
       if (target?.closest('[data-yomitan-popup="true"]')) return;
+      if (target?.closest('[data-yomitan-ignore="true"]')) return;
+
+      // Chặn click phát sinh ngay sau khi vừa giữ chạm (long-press) trên điện thoại
+      if (longPressTriggeredRef.current) {
+        longPressTriggeredRef.current = false;
+        event.preventDefault();
+        event.stopPropagation();
+        return;
+      }
+
+      if (!event.shiftKey && !tapLookupMode) return;
 
       const ctx = extractChineseContextAtPoint(event.clientX, event.clientY);
       if (!ctx) return;
 
-      // Chặn sự kiện click mặc định của KaraokeText / nút chữ khi người dùng đang chủ động Shift+Click tra từ
+      // Chặn sự kiện click mặc định của KaraokeText / nút chữ khi đang chủ động tra từ
       event.preventDefault();
       event.stopPropagation();
       void performLookup(event.clientX, event.clientY, true);
+    };
+
+    const handleTouchStart = (event: TouchEvent) => {
+      if (event.touches.length !== 1) {
+        clearLongPress();
+        return;
+      }
+      const target = event.target as HTMLElement | null;
+      if (target?.closest('[data-yomitan-popup="true"]') || target?.closest('[data-yomitan-ignore="true"]')) {
+        return;
+      }
+      const touch = event.touches[0];
+      touchStartPosRef.current = { x: touch.clientX, y: touch.clientY };
+      longPressTriggeredRef.current = false;
+
+      clearLongPress();
+      const tx = touch.clientX;
+      const ty = touch.clientY;
+      longPressTimerRef.current = window.setTimeout(() => {
+        const ctx = extractChineseContextAtPoint(tx, ty);
+        if (!ctx) return;
+        longPressTriggeredRef.current = true;
+        if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+          try {
+            navigator.vibrate(15);
+          } catch {
+            // Ignore
+          }
+        }
+        void performLookup(tx, ty, true);
+      }, 380);
+    };
+
+    const handleTouchMove = (event: TouchEvent) => {
+      if (!touchStartPosRef.current || event.touches.length !== 1) {
+        clearLongPress();
+        return;
+      }
+      const touch = event.touches[0];
+      const dx = Math.abs(touch.clientX - touchStartPosRef.current.x);
+      const dy = Math.abs(touch.clientY - touchStartPosRef.current.y);
+      if (dx > 12 || dy > 12) {
+        clearLongPress();
+      }
+    };
+
+    const handleTouchEnd = () => {
+      clearLongPress();
+      touchStartPosRef.current = null;
     };
 
     const handleMouseMove = (event: MouseEvent) => {
@@ -248,7 +317,7 @@ export function useYomitanLookup({
     };
 
     const handleOutsideMouseDown = (event: MouseEvent) => {
-      if (event.shiftKey) return;
+      if (event.shiftKey || tapLookupMode) return;
       const target = event.target as HTMLElement | null;
       if (!target?.closest('[data-yomitan-popup="true"]')) {
         closePopup();
@@ -259,20 +328,30 @@ export function useYomitanLookup({
     window.addEventListener('mousemove', handleMouseMove);
     window.addEventListener('keydown', handleKeyDown);
     window.addEventListener('mousedown', handleOutsideMouseDown);
+    window.addEventListener('touchstart', handleTouchStart, { passive: true });
+    window.addEventListener('touchmove', handleTouchMove, { passive: true });
+    window.addEventListener('touchend', handleTouchEnd, { passive: true });
+    window.addEventListener('touchcancel', handleTouchEnd, { passive: true });
 
     return () => {
       if (hoverTimerRef.current !== null) {
         window.clearTimeout(hoverTimerRef.current);
       }
+      clearLongPress();
       window.removeEventListener('click', handleClickCapture, true);
       window.removeEventListener('mousemove', handleMouseMove);
       window.removeEventListener('keydown', handleKeyDown);
       window.removeEventListener('mousedown', handleOutsideMouseDown);
+      window.removeEventListener('touchstart', handleTouchStart);
+      window.removeEventListener('touchmove', handleTouchMove);
+      window.removeEventListener('touchend', handleTouchEnd);
+      window.removeEventListener('touchcancel', handleTouchEnd);
     };
-  }, [closePopup, enabled, performLookup, shiftHoverEnabled]);
+  }, [closePopup, enabled, performLookup, shiftHoverEnabled, tapLookupMode]);
 
   return {
     popup,
     closePopup,
+    performLookup,
   };
 }

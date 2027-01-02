@@ -87,6 +87,15 @@ function writeCachedMp3(cacheDir: string, key: string, buf: Buffer): void {
   }
 }
 
+function escapeXml(raw: string): string {
+  return raw
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&apos;');
+}
+
 export async function synthesizeEdgeNeural(
   text: string,
   voiceName = DEFAULT_EDGE_VOICE,
@@ -100,7 +109,7 @@ export async function synthesizeEdgeNeural(
   const tts = new MsEdgeTTS();
   try {
     await tts.setMetadata(cleanVoice, OUTPUT_FORMAT.AUDIO_24KHZ_48KBITRATE_MONO_MP3);
-    const { audioStream } = tts.toStream(text, { rate: rateStr });
+    const { audioStream } = tts.toStream(escapeXml(text), { rate: rateStr });
     const buffer = await new Promise<Buffer>((resolve, reject) => {
       const chunks: Buffer[] = [];
       const timer = setTimeout(() => reject(new Error('Microsoft Edge Neural TTS quá thời gian chờ.')), 15_000);

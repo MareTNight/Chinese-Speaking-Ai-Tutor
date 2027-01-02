@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { getT } from '../i18n/translations';
+import { hasNativeNeuralTts, synthesizeNativeTts } from '../services/platformRuntime';
 import type {
   EdgeChineseVoice,
   FishAudioModel,
@@ -39,8 +40,7 @@ function findBestZhCnVoice(voices: SpeechSynthesisVoice[]): SpeechSynthesisVoice
 
 export function useChineseTTS(settings: TutorSettings) {
   const tTts = getT(settings.uiLanguage).tts;
-  const hasDesktopNeuralTts =
-    typeof window !== 'undefined' && typeof window.desktopRuntime?.synthesizeTts === 'function';
+  const hasDesktopNeuralTts = hasNativeNeuralTts();
 
   const isWebSpeechSupported =
     typeof window !== 'undefined' &&
@@ -182,9 +182,11 @@ export function useChineseTTS(settings: TutorSettings) {
       const cleanText = text.trim();
       if (!isSupported || !cleanText) return;
 
-      if (!override?.forcePlay && isSpeaking && activeText === cleanText && !customRate) {
-        stop();
-        return;
+      if (!override?.forcePlay && isSpeaking && activeText === cleanText) {
+        if (!customRate || customRate === rate) {
+          stop();
+          return;
+        }
       }
 
       stop();
@@ -192,13 +194,13 @@ export function useChineseTTS(settings: TutorSettings) {
       const effectiveRate = customRate ?? rate;
       const myReqId = ++requestIdRef.current;
 
-      // Ưu tiên động cơ Neural TTS (Edge Neural miễn phí / Fish Audio Kafka) khi chạy trên Desktop App
-      if (hasDesktopNeuralTts && window.desktopRuntime?.synthesizeTts) {
+      // Ưu tiên động cơ Neural TTS (Edge Neural miễn phí / Fish Audio Kafka) khi chạy trên Desktop App hoặc Android App
+      if (hasDesktopNeuralTts) {
         setIsLoadingAudio(true);
         setActiveText(cleanText);
         try {
           const provider = override?.provider ?? settings.ttsProvider;
-          const response = await window.desktopRuntime.synthesizeTts({
+          const response = await synthesizeNativeTts({
             text: cleanText,
             provider,
             edgeVoice: override?.edgeVoice ?? settings.edgeVoice,

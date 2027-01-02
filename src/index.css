@@ -7,6 +7,13 @@
     --font-hanzi: "Noto Sans SC", "PingFang SC", "Microsoft YaHei", "Heiti SC", sans-serif;
   }
 
+  html,
+  body {
+    overflow-x: clip;
+    -webkit-tap-highlight-color: transparent;
+    -webkit-text-size-adjust: 100%;
+  }
+
   body {
     font-family: var(--font-sans);
     background-color: #faf8f5;
@@ -16,6 +23,7 @@
     background-attachment: fixed;
     color: #1e242b;
     transition: background-color 180ms ease, color 180ms ease;
+    overscroll-behavior-y: none;
   }
 
   .dark body {
@@ -228,4 +236,22 @@
   letter-spacing: 0.01em;
   line-height: 1.3;
   user-select: text;
+}
+
+/* Mobile-first utilities: safe-area insets & clean horizontal carousels */
+.pt-safe {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+
+.pb-safe {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
 }

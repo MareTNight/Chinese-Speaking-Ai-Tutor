@@ -371,14 +371,14 @@ export function RoleplayView({
     <div className="space-y-5">
       {/* Dynamic Roleplay Studio Filter Bar + Create with AI Button */}
       <section className="space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2.5">
-          <div className="flex flex-wrap items-center gap-1.5">
+        <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+          <div className="flex flex-nowrap items-center gap-1.5 overflow-x-auto pb-0.5 no-scrollbar sm:flex-wrap sm:overflow-visible">
             {ROLEPLAY_CATEGORIES.map((cat) => (
               <button
                 key={cat.id}
                 type="button"
                 onClick={() => setCategoryFilter(cat.id)}
-                className={`rounded-xl border px-3 py-1.5 text-xs font-semibold transition ${
+                className={`shrink-0 whitespace-nowrap rounded-xl border px-3 py-1.5 text-xs font-semibold transition ${
                   categoryFilter === cat.id
                     ? 'border-[#C83E37] bg-[#C83E37] text-white shadow-xs'
                     : 'border-stone-200 bg-white text-stone-600 hover:bg-stone-50 dark:border-stone-800 dark:bg-[#161B24] dark:text-stone-300'
@@ -393,7 +393,7 @@ export function RoleplayView({
           <button
             type="button"
             onClick={() => setIsGeneratorOpen(true)}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-[#D9483F] to-[#B5322C] px-4 py-2 text-xs font-bold text-white shadow-sm shadow-[#C83E37]/25 transition hover:brightness-105"
+            className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-[#D9483F] to-[#B5322C] px-4 py-2 text-xs font-bold text-white shadow-sm shadow-[#C83E37]/25 transition hover:brightness-105"
           >
             <Plus className="h-4 w-4" />
             <span>{tr.createAiBtn}</span>
@@ -420,7 +420,7 @@ export function RoleplayView({
             </button>
           </div>
         ) : (
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="flex snap-x snap-mandatory gap-2.5 overflow-x-auto pb-1.5 no-scrollbar sm:grid sm:grid-cols-2 sm:gap-3 sm:overflow-visible sm:pb-0 lg:grid-cols-4">
             {filteredScenarios.map((item) => {
               const active = item.id === scenario.id;
               const doneCount = (completedMissionsByScenario[item.id] ?? []).length;
@@ -438,7 +438,7 @@ export function RoleplayView({
                     setRedoBanner(null);
                     setApiError(null);
                   }}
-                  className={`cursor-pointer rounded-2xl border p-3.5 text-left transition-all ${
+                  className={`w-[248px] shrink-0 snap-start cursor-pointer rounded-2xl border p-3.5 text-left transition-all sm:w-auto ${
                     active
                       ? 'border-[#C83E37] bg-white shadow-sm ring-2 ring-[#C83E37]/15 dark:border-rose-500/80 dark:bg-[#161B24] dark:ring-rose-500/20'
                       : 'border-stone-200 bg-white/80 hover:border-stone-300 hover:bg-white dark:border-stone-800 dark:bg-[#161B24]/80 dark:hover:border-stone-700'
@@ -512,9 +512,9 @@ export function RoleplayView({
         )}
       </section>
 
-      <div className="grid gap-6 lg:grid-cols-12">
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-12 lg:gap-6">
         {/* Left: Chat Conversation + Recorder */}
-        <div className="space-y-4 lg:col-span-7">
+        <div className="min-w-0 space-y-4 lg:col-span-7">
           <div className="overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-xs dark:border-stone-800 dark:bg-[#161B24]">
             {/* Scenario Context Banner */}
             <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-stone-100 px-5 py-3.5 dark:border-stone-800">
@@ -797,7 +797,7 @@ export function RoleplayView({
         </div>
 
         {/* Right: Bunpo Context & Praktika Missions + Detailed Turn Evaluation */}
-        <div className="space-y-4 lg:col-span-5">
+        <div className="min-w-0 space-y-4 lg:col-span-5">
           <BunpoContextCard
             scenario={scenario}
             completedMissionIndices={completedMissions}

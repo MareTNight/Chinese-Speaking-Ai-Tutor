@@ -219,9 +219,9 @@ export function ListeningTrainerView({
       </div>
 
       {subMode === 'tone-pairs' ? (
-        <div className="grid gap-6 lg:grid-cols-12">
+        <div className="grid grid-cols-1 gap-5 lg:grid-cols-12 lg:gap-6">
           {/* Left: Interactive Tone-Pair Quiz */}
-          <section className="space-y-5 rounded-2xl border border-stone-200 bg-white p-6 shadow-xs lg:col-span-7 dark:border-stone-800 dark:bg-[#161B24]">
+          <section className="min-w-0 space-y-5 rounded-2xl border border-stone-200 bg-white p-4 shadow-xs sm:p-6 lg:col-span-7 dark:border-stone-800 dark:bg-[#161B24]">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="rounded-full bg-[#C83E37]/10 px-3 py-1 text-xs font-semibold text-[#C83E37] dark:bg-rose-500/20 dark:text-rose-300">
                 {tl.drillCounter(drillIndex + 1, localizedDrills.length)}
@@ -414,7 +414,7 @@ export function ListeningTrainerView({
           </section>
 
           {/* Right: 4×4 Tone-Pair Accuracy Heatmap */}
-          <aside className="space-y-4 rounded-2xl border border-stone-200 bg-white p-5 shadow-xs lg:col-span-5 dark:border-stone-800 dark:bg-[#161B24]">
+          <aside className="min-w-0 space-y-4 rounded-2xl border border-stone-200 bg-white p-4 shadow-xs sm:p-5 lg:col-span-5 dark:border-stone-800 dark:bg-[#161B24]">
             <div>
               <h3 className="text-sm font-bold text-stone-900 dark:text-stone-100">
                 {tl.heatmapTitle}
@@ -423,15 +423,15 @@ export function ListeningTrainerView({
             </div>
 
             <div className="overflow-x-auto">
-              <table className="w-full border-separate border-spacing-1.5 text-center text-xs">
+              <table className="w-full table-fixed border-separate border-spacing-1 text-center text-[11px] sm:border-spacing-1.5 sm:text-xs">
                 <thead>
-                  <tr className="text-[11px] font-semibold text-stone-500 dark:text-stone-400">
-                    <th className="p-1">T1\T2</th>
+                  <tr className="text-[10px] font-semibold text-stone-500 sm:text-[11px] dark:text-stone-400">
+                    <th className="w-10 p-0.5 sm:w-12 sm:p-1">T1\2</th>
                     <th>T1</th>
                     <th>T2</th>
                     <th>T3</th>
                     <th>T4</th>
-                    <th>{tl.neutralCol}</th>
+                    <th className="truncate">{tl.neutralCol}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -488,9 +488,9 @@ export function ListeningTrainerView({
         </div>
       ) : (
         /* Extensive Listening Mode (98% Comprehensible Input) */
-        <div className="grid gap-6 lg:grid-cols-12">
-          {/* Left: Story Picker + AI Story Generator */}
-          <aside className="space-y-4 lg:col-span-4">
+        <div className="grid grid-cols-1 gap-5 lg:grid-cols-12 lg:gap-6">
+          {/* Left: Story Picker + AI Story Generator (Below player on mobile so Audio-First is immediate) */}
+          <aside className="order-2 min-w-0 space-y-4 lg:order-1 lg:col-span-4">
             <div className="rounded-2xl border border-stone-200 bg-white p-4 shadow-xs dark:border-stone-800 dark:bg-[#161B24]">
               <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                 <h3 className="text-sm font-bold text-stone-900 dark:text-stone-100">
@@ -612,9 +612,9 @@ export function ListeningTrainerView({
             </div>
           </aside>
 
-          {/* Right: Audio-First Player + Progressive Reveal + Quiz */}
-          <section className="space-y-5 lg:col-span-8">
-            <div className="rounded-2xl border border-stone-200 bg-white p-5 shadow-xs sm:p-6 dark:border-stone-800 dark:bg-[#161B24]">
+          {/* Right: Audio-First Player + Progressive Reveal + Quiz (First on mobile!) */}
+          <section className="order-1 min-w-0 space-y-5 lg:order-2 lg:col-span-8">
+            <div className="rounded-2xl border border-stone-200 bg-white p-4 shadow-xs sm:p-6 dark:border-stone-800 dark:bg-[#161B24]">
               <div className="flex flex-wrap items-start justify-between gap-3 border-b border-stone-100 pb-4 dark:border-stone-800">
                 <div>
                   <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">

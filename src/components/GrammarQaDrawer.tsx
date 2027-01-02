@@ -93,7 +93,7 @@ export function GrammarQaDrawer({
       onClick={onClose}
     >
       <div
-        className="flex h-full w-full max-w-lg flex-col border-l border-stone-200 bg-white shadow-2xl dark:border-stone-800 dark:bg-[#161B24]"
+        className="flex h-full w-full max-w-lg flex-col border-l border-stone-200 bg-white pt-safe pb-safe shadow-2xl dark:border-stone-800 dark:bg-[#161B24]"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between gap-3 border-b border-stone-100 px-5 py-4 dark:border-stone-800">

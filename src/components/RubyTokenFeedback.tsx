@@ -58,7 +58,7 @@ export function RubyTokenFeedback({
       </div>
 
       {/* Ruby Token Strip */}
-      <div className="flex flex-wrap items-end gap-x-2 gap-y-4 rounded-xl border border-stone-200/80 bg-[#FAF8F5] px-4 py-5 dark:border-stone-800 dark:bg-stone-900/70">
+      <div className="flex flex-wrap items-end gap-x-1.5 gap-y-3 rounded-xl border border-stone-200/80 bg-[#FAF8F5] px-3 py-4 sm:gap-x-2 sm:gap-y-4 sm:px-4 sm:py-5 dark:border-stone-800 dark:bg-stone-900/70">
         {tokens.map((token, idx) => {
           const isError = !token.is_correct;
           const isSelected = selectedIndex === idx;
@@ -69,7 +69,7 @@ export function RubyTokenFeedback({
               type="button"
               onClick={() => setSelectedIndex(isSelected ? null : idx)}
               aria-expanded={isSelected}
-              className={`group relative rounded-xl px-2 py-1.5 transition-all focus:outline-none focus:ring-2 ${
+              className={`group relative min-h-[48px] min-w-[42px] rounded-xl px-2 py-1.5 transition-all focus:outline-none focus:ring-2 active:scale-95 ${
                 isError
                   ? isSelected
                     ? 'bg-rose-100 text-[#B42318] ring-2 ring-[#C83E37] shadow-xs dark:bg-rose-950/75 dark:text-rose-200 dark:ring-rose-500'

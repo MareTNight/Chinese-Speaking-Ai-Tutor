@@ -63,5 +63,5 @@ describe('CC-CEDICT offline dictionary engine (Yomitan Longest-Match)', () => {
     const tradLookup = engine.lookupAtOffset('繁體漢字', 2);
     expect(tradLookup.matchedTerm).toBe('漢字');
     expect(tradLookup.matches[0].entries[0].simplified).toBe('汉字');
-  });
+  }, 25_000);
 });

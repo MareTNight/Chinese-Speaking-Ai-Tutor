@@ -13,6 +13,7 @@ import {
   Square,
 } from 'lucide-react';
 import { getT } from '../i18n/translations';
+import { loadOfflineStrokeData } from '../services/platformRuntime';
 import type { HanziStrokeData, UiLanguage } from '../types/tutor';
 
 const CJK_CHAR_RE = /[\u3400-\u9fff\uf900-\ufaff]/;
@@ -26,17 +27,11 @@ export async function loadHanziStrokeData(char: string): Promise<HanziStrokeData
     return STROKE_DATA_CACHE.get(clean) ?? null;
   }
 
-  // 1. Offline 100% từ bundle Electron (~9.574 chữ Hán, <1ms)
-  if (typeof window !== 'undefined' && window.desktopRuntime?.getStrokeData) {
-    try {
-      const offlineData = await window.desktopRuntime.getStrokeData(clean);
-      if (offlineData && Array.isArray(offlineData.strokes) && offlineData.strokes.length > 0) {
-        STROKE_DATA_CACHE.set(clean, offlineData);
-        return offlineData;
-      }
-    } catch {
-      // Fall through to CDN fallback
-    }
+  // 1. Offline 100% từ bundle Electron / Android APK (~9.574 chữ Hán, không cần internet)
+  const offlineData = await loadOfflineStrokeData(clean);
+  if (offlineData) {
+    STROKE_DATA_CACHE.set(clean, offlineData);
+    return offlineData;
   }
 
   // 2. Fallback CDN khi chạy bản web dev trên trình duyệt thường
@@ -390,7 +385,10 @@ export function HanziStrokeViewer({
               <line x1="0" y1="0" x2="100" y2="100" stroke="currentColor" strokeDasharray="2 4" strokeWidth="0.5" />
               <line x1="100" y1="0" x2="0" y2="100" stroke="currentColor" strokeDasharray="2 4" strokeWidth="0.5" />
             </svg>
-            <div ref={writerHostRef} className="relative z-10 h-full w-full cursor-crosshair" />
+            <div
+              ref={writerHostRef}
+              className="relative z-10 h-full w-full cursor-crosshair touch-none select-none"
+            />
           </div>
 
           {subTab === 'animate' ? (

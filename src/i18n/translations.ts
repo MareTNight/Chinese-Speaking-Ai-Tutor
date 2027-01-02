@@ -10,11 +10,18 @@ export interface UiTranslations {
     roleplay: string;
     companion: string;
     notebook: string;
+    shadowingShort: string;
+    listeningShort: string;
+    roleplayShort: string;
+    companionShort: string;
+    notebookShort: string;
   };
   header: {
     statsTooltip: string;
     grammarQaTooltip: string;
     grammarBtn: string;
+    lookupToggleTooltip: string;
+    lookupModeActiveBanner: string;
     themeLight: string;
     themeDark: string;
     settings: string;
@@ -125,6 +132,8 @@ export interface UiTranslations {
     holdSpace: string;
     hintRecording: string;
     hintIdle: string;
+    mobileHintRecording: string;
+    mobileHintIdle: string;
     cancelledNotice: string;
     errNoMediaDevices: string;
     errNoMediaRecorder: string;
@@ -175,6 +184,8 @@ export interface UiTranslations {
   };
   shadowing: {
     pickTitle: string;
+    mobilePickOpen: string;
+    mobilePickClose: string;
     aiGenBtn: string;
     customBtn: string;
     genCardTitle: (level: number) => string;
@@ -494,11 +505,19 @@ const VI: UiTranslations = {
     roleplay: 'Roleplay',
     companion: 'Trò chuyện AI',
     notebook: 'Sổ ôn tập',
+    shadowingShort: 'Shadowing',
+    listeningShort: 'Nghe',
+    roleplayShort: 'Roleplay',
+    companionShort: 'Chat AI',
+    notebookShort: 'Sổ ôn',
   },
   header: {
     statsTooltip: 'Bảng Tiến Độ & Chuỗi luyện nói',
     grammarQaTooltip: 'Hỏi nhanh Ngữ pháp AI kiểu Bunpo',
     grammarBtn: 'Ngữ pháp',
+    lookupToggleTooltip: 'Bật/tắt chế độ Chạm chữ Hán để tra từ CC-CEDICT & nét viết',
+    lookupModeActiveBanner:
+      'Đang bật chế độ Tra từ — chạm vào bất kỳ chữ Hán nào để xem nghĩa CC-CEDICT & thứ tự nét (hoặc nhấn giữ chữ bất kỳ lúc nào).',
     themeLight: 'Chuyển sang giao diện Sáng',
     themeDark: 'Chuyển sang giao diện Tối',
     settings: 'Cài đặt',
@@ -624,6 +643,8 @@ const VI: UiTranslations = {
     holdSpace: 'Nhấn giữ phím Space',
     hintRecording: '• Bấm Hủy hoặc Esc nếu lỡ ấn ghi âm',
     hintIdle: 'hoặc bấm nút micro để bắt đầu / dừng',
+    mobileHintRecording: 'Chạm nút đỏ để chấm điểm • Bấm Hủy nếu đọc nhầm',
+    mobileHintIdle: 'Chạm nút micro để nói • Chạm lần nữa để chấm điểm',
     cancelledNotice: 'Đã hủy bản ghi âm — không gửi tới AI.',
     errNoMediaDevices: 'Trình duyệt hiện tại không hỗ trợ ghi âm micro (MediaDevices API).',
     errNoMediaRecorder: 'Trình duyệt không hỗ trợ MediaRecorder API.',
@@ -676,6 +697,8 @@ const VI: UiTranslations = {
   },
   shadowing: {
     pickTitle: 'Chọn câu mẫu Shadowing',
+    mobilePickOpen: 'Đổi câu mẫu / AI tạo bài',
+    mobilePickClose: 'Thu gọn danh sách câu',
     aiGenBtn: 'AI tạo bài',
     customBtn: 'Tự nhập',
     genCardTitle: (level) => `Sinh 5 câu Shadowing mới (HSK ${level})`,
@@ -1036,11 +1059,19 @@ const EN: UiTranslations = {
     roleplay: 'Roleplay',
     companion: 'AI Companion',
     notebook: 'Notebook',
+    shadowingShort: 'Shadow',
+    listeningShort: 'Listen',
+    roleplayShort: 'Roleplay',
+    companionShort: 'AI Chat',
+    notebookShort: 'Review',
   },
   header: {
     statsTooltip: 'Progress Dashboard & Daily Streak',
     grammarQaTooltip: 'Quick AI Grammar Tutor (Bunpo-style)',
     grammarBtn: 'Grammar',
+    lookupToggleTooltip: 'Toggle Tap-to-Lookup mode for offline CC-CEDICT & stroke order',
+    lookupModeActiveBanner:
+      'Tap-to-Lookup active — tap any Chinese character for offline CC-CEDICT & stroke order (or long-press any Hanzi anytime).',
     themeLight: 'Switch to Light Mode',
     themeDark: 'Switch to Dark Mode',
     settings: 'Settings',
@@ -1166,6 +1197,8 @@ const EN: UiTranslations = {
     holdSpace: 'Hold Spacebar',
     hintRecording: '• Press Cancel or Esc to discard recording',
     hintIdle: 'or click the mic button to start / stop',
+    mobileHintRecording: 'Tap stop to grade • Tap Cancel to discard',
+    mobileHintIdle: 'Tap mic to speak • Tap again to grade',
     cancelledNotice: 'Recording cancelled — nothing was sent to AI.',
     errNoMediaDevices: 'This browser does not support microphone capture (MediaDevices API).',
     errNoMediaRecorder: 'This browser does not support the MediaRecorder API.',
@@ -1218,6 +1251,8 @@ const EN: UiTranslations = {
   },
   shadowing: {
     pickTitle: 'Shadowing Drills',
+    mobilePickOpen: 'Switch drill / AI Generator',
+    mobilePickClose: 'Hide drill list',
     aiGenBtn: 'AI Drills',
     customBtn: 'Custom',
     genCardTitle: (level) => `Generate 5 New Shadowing Drills (HSK ${level})`,

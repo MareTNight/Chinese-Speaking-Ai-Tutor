@@ -81,11 +81,11 @@ export function ProgressStatsModal({
       role="dialog"
       aria-modal="true"
       aria-labelledby="stats-modal-title"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-stone-950/55 p-4 backdrop-blur-xs"
+      className="fixed inset-0 z-50 flex items-end justify-center bg-stone-950/55 p-0 backdrop-blur-xs sm:items-center sm:p-4"
       onClick={onClose}
     >
       <div
-        className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-2xl border border-stone-200 bg-white p-6 shadow-2xl animate-fade-in dark:border-stone-700 dark:bg-[#161B24]"
+        className="max-h-[90dvh] w-full max-w-xl overflow-y-auto rounded-t-3xl border border-stone-200 bg-white p-4 pb-safe shadow-2xl animate-fade-in sm:rounded-2xl sm:p-6 dark:border-stone-700 dark:bg-[#161B24]"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-start justify-between gap-3 border-b border-stone-100 pb-4 dark:border-stone-800">
@@ -173,11 +173,11 @@ export function ProgressStatsModal({
               const pct = totalErrors > 0 ? Math.round((count / totalErrors) * 100) : 0;
               return (
                 <div key={item.key} className="space-y-1">
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="font-medium text-stone-700 dark:text-stone-300">
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    <span className="min-w-0 font-medium text-stone-700 dark:text-stone-300">
                       {item.label}
                     </span>
-                    <span className="font-mono font-semibold text-stone-600 dark:text-stone-400">
+                    <span className="shrink-0 whitespace-nowrap font-mono font-semibold text-stone-600 dark:text-stone-400">
                       {count} ({pct}%)
                     </span>
                   </div>

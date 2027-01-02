@@ -405,9 +405,9 @@ export function FreeTalkView({
     : persona.preferredEdgeVoice.replace('zh-CN-', '').replace('Neural', ' Neural');
 
   return (
-    <div className="space-y-5">
-      {/* 4 Native Chinese AI Personas */}
-      <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+    <div className="space-y-4 sm:space-y-5">
+      {/* 4 Native Chinese AI Personas (Horizontal snap strip on mobile, 4-col grid on desktop) */}
+      <section className="flex snap-x snap-mandatory gap-2.5 overflow-x-auto pb-1.5 no-scrollbar sm:grid sm:grid-cols-2 sm:gap-3 sm:overflow-visible sm:pb-0 lg:grid-cols-4">
         {localizedPersonas.map((item) => {
           const active = item.id === persona.id;
           const savedTurnCount = Math.max(0, (threads[item.id]?.turns.length ?? 1) - 1);
@@ -424,7 +424,7 @@ export function FreeTalkView({
                 setRedoBanner(null);
                 setApiError(null);
               }}
-              className={`relative overflow-hidden rounded-2xl border p-4 text-left transition-all ${
+              className={`relative w-[228px] shrink-0 snap-start overflow-hidden rounded-2xl border p-3.5 text-left transition-all sm:w-auto sm:p-4 ${
                 active
                   ? 'border-[#7C2D50] bg-white shadow-sm ring-2 ring-[#7C2D50]/20 dark:border-fuchsia-500/70 dark:bg-[#161B24] dark:ring-fuchsia-500/20'
                   : 'border-stone-200 bg-white/80 hover:border-stone-300 hover:bg-white dark:border-stone-800 dark:bg-[#161B24]/80 dark:hover:border-stone-700'
@@ -493,8 +493,8 @@ export function FreeTalkView({
       />
 
       {/* Main Conversational Studio */}
-      <div className="grid gap-6 lg:grid-cols-12">
-        <div className="space-y-4 lg:col-span-8">
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-12 lg:gap-6">
+        <div className="min-w-0 space-y-4 lg:col-span-8">
           <section className="overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-xs dark:border-stone-800 dark:bg-[#161B24]">
             {/* Call Controls */}
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-stone-100 bg-stone-50/70 px-5 py-3 dark:border-stone-800 dark:bg-stone-900/50">
@@ -854,7 +854,7 @@ export function FreeTalkView({
         </div>
 
         {/* Right Panel: AI Long-Term Memory + Settings + Ice-breakers */}
-        <aside className="space-y-4 lg:col-span-4">
+        <aside className="min-w-0 space-y-4 lg:col-span-4">
           <div className="space-y-3 rounded-2xl border border-stone-200 bg-white p-5 shadow-xs dark:border-stone-800 dark:bg-[#161B24]">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">

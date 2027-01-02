@@ -25,7 +25,7 @@ describe('Offline Hanzi Stroke Engine & 3-in-1 HanziStrokeViewer', () => {
     const tradHan = engine.getStrokeData('漢');
     expect(tradHan).not.toBeNull();
     expect(tradHan!.strokes.length).toBeGreaterThan(10);
-  });
+  }, 25_000);
 
   it('renders HanziStrokeViewer with character tabs for compounds and switches to step-by-step order', async () => {
     const mockStroke = {

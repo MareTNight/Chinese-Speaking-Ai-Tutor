@@ -83,7 +83,7 @@ export function AudioRecorderPanel({
   const pitchPaths = buildPitchSvgPaths(pitchHistory);
 
   return (
-    <div className="rounded-2xl border border-stone-200 bg-white p-5 shadow-xs dark:border-stone-800 dark:bg-[#161B24]">
+    <div className="rounded-2xl border border-stone-200 bg-white p-4 shadow-xs sm:p-5 dark:border-stone-800 dark:bg-[#161B24]">
       {!hasApiKey && (
         <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-900 dark:border-amber-800/60 dark:bg-amber-950/35 dark:text-amber-200">
           <span>{tr.needApiKey}</span>
@@ -156,14 +156,14 @@ export function AudioRecorderPanel({
         {visualMode === 'waveform' ? (
           <div
             aria-label={tr.waveformAria}
-            className="flex h-16 w-full items-center justify-center gap-1 rounded-xl border border-stone-100 bg-stone-50/80 px-4 dark:border-stone-800 dark:bg-stone-900/70"
+            className="flex h-16 w-full items-center justify-center gap-[3px] overflow-hidden rounded-xl border border-stone-100 bg-stone-50/80 px-2.5 sm:gap-1 sm:px-4 dark:border-stone-800 dark:bg-stone-900/70"
           >
             {audioLevels.map((level, index) => {
               const heightPct = isRecording ? Math.max(12, Math.round(level * 100)) : 12;
               return (
                 <span
                   key={index}
-                  className={`w-1.5 rounded-full transition-all duration-75 ${
+                  className={`min-w-[3px] max-w-[6px] flex-1 rounded-full transition-all duration-75 ${
                     isRecording
                       ? isUnderMinimum
                         ? 'bg-amber-400'
@@ -283,14 +283,19 @@ export function AudioRecorderPanel({
             )}
           </div>
 
-          <div className="flex flex-wrap items-center justify-center gap-2 text-xs text-stone-500 dark:text-stone-400">
-            <span className="inline-flex items-center gap-1 rounded-md border border-stone-200 bg-stone-50 px-2 py-0.5 font-medium text-stone-600 dark:border-stone-700 dark:bg-stone-800 dark:text-stone-300">
+          <div className="flex flex-wrap items-center justify-center gap-2 text-center text-xs text-stone-500 dark:text-stone-400">
+            <span className="hidden items-center gap-1 rounded-md border border-stone-200 bg-stone-50 px-2 py-0.5 font-medium text-stone-600 sm:inline-flex dark:border-stone-700 dark:bg-stone-800 dark:text-stone-300">
               <Keyboard className="h-3.5 w-3.5" />
               <span>{tr.holdSpace}</span>
             </span>
-            <span>{isRecording ? tr.hintRecording : tr.hintIdle}</span>
+            <span className="hidden sm:inline">
+              {isRecording ? tr.hintRecording : tr.hintIdle}
+            </span>
+            <span className="sm:hidden">
+              {isRecording ? tr.mobileHintRecording : tr.mobileHintIdle}
+            </span>
             {detectedMimeType && (
-              <span className="hidden text-[11px] text-stone-400 sm:inline">
+              <span className="hidden text-[11px] text-stone-400 md:inline">
                 • {detectedMimeType}
               </span>
             )}

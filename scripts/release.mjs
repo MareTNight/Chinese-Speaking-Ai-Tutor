@@ -21,5 +21,8 @@ run(`npm version ${bump} -m "chore(release): v%s"`);
 run('git push origin main --follow-tags');
 
 console.log(
-  '\nRelease tag pushed! GitHub Actions is now building the new Windows Setup .exe + latest.yml auto-update manifest at:\nhttps://github.com/MareTNight/Chinese-Speaking-Ai-Tutor/actions'
+  '\nRelease tag pushed! GitHub Actions is now building BOTH:\n' +
+    '  - Windows Setup .exe + latest.yml auto-update manifest\n' +
+    '  - Signed Android .apk (full-parity mobile edition)\n' +
+    'Track build progress at:\nhttps://github.com/MareTNight/Chinese-Speaking-Ai-Tutor/actions'
 );

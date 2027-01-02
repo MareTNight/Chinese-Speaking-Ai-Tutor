@@ -77,6 +77,7 @@ export function YomitanDictPopup({
   const { result, sentenceContext, anchorX, anchorY } = popup;
   const vw = typeof window !== 'undefined' ? window.innerWidth : 1200;
   const vh = typeof window !== 'undefined' ? window.innerHeight : 800;
+  const isMobileSheet = vw < 640;
   const popupWidth = Math.min(strokeWord ? 416 : 384, Math.max(280, vw - 24));
   const popupMaxHeight = strokeWord ? 540 : 450;
 
@@ -123,13 +124,28 @@ export function YomitanDictPopup({
   };
 
   return (
-    <div
-      data-yomitan-popup="true"
-      role="dialog"
-      aria-label={ty.dialogAria}
-      style={{ left: `${left}px`, top: `${top}px`, width: `${popupWidth}px` }}
-      className="fixed z-50 max-h-[560px] overflow-y-auto rounded-2xl border border-stone-300/90 bg-white/95 p-4 shadow-2xl backdrop-blur-md animate-fade-in dark:border-stone-700 dark:bg-[#161B24]/95"
-    >
+    <>
+      {isMobileSheet && (
+        <div
+          aria-hidden="true"
+          onClick={onClose}
+          className="fixed inset-0 z-40 bg-stone-950/45 backdrop-blur-[2px]"
+        />
+      )}
+      <div
+        data-yomitan-popup="true"
+        role="dialog"
+        aria-label={ty.dialogAria}
+        style={isMobileSheet ? undefined : { left: `${left}px`, top: `${top}px`, width: `${popupWidth}px` }}
+        className={
+          isMobileSheet
+            ? 'fixed inset-x-0 bottom-0 z-50 max-h-[82dvh] overflow-y-auto rounded-t-3xl border-t border-stone-300/90 bg-white/98 p-4 pb-safe shadow-2xl animate-fade-in dark:border-stone-700 dark:bg-[#161B24]/98'
+            : 'fixed z-50 max-h-[560px] overflow-y-auto rounded-2xl border border-stone-300/90 bg-white/95 p-4 shadow-2xl backdrop-blur-md animate-fade-in dark:border-stone-700 dark:bg-[#161B24]/95'
+        }
+      >
+        {isMobileSheet && (
+          <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-stone-300 dark:bg-stone-600" />
+        )}
       {/* Header */}
       <div className="flex items-start justify-between gap-2 border-b border-stone-100 pb-2.5 dark:border-stone-800">
         <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-stone-500 dark:text-stone-400">
@@ -347,5 +363,6 @@ export function YomitanDictPopup({
         <span>CC-CEDICT (CC BY-SA 4.0)</span>
       </div>
     </div>
+    </>
   );
 }

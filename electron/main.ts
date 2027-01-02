@@ -196,24 +196,7 @@ if (!gotSingleInstanceLock) {
 
     app.on('activate', () => {
       if (BrowserWindow.getAllWindows().length === 0) {
-        const strokeResourcePaths = [
-      path.join(process.resourcesPath, 'dictionaries', 'hanzi-strokes.json.gz'),
-      path.resolve(__dirname, '../resources/dictionaries/hanzi-strokes.json.gz'),
-    ];
-    ipcMain.handle('dict:strokeData', (_event, char: string) => {
-      const engine = getSharedStrokeEngine(strokeResourcePaths);
-      return engine.getStrokeData(char);
-    });
-
-    ipcMain.handle('updater:getState', () => getUpdateState());
-    ipcMain.handle('updater:check', () => checkForDesktopUpdates(false));
-    ipcMain.handle('updater:download', () => downloadDesktopUpdate());
-    ipcMain.handle('updater:install', () => {
-      quitAndInstallDesktopUpdate();
-    });
-
-    createMainWindow();
-    initDesktopAutoUpdater(() => mainWindow);
+        createMainWindow();
       }
     });
   });

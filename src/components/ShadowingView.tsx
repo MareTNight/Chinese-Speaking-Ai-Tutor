@@ -2,6 +2,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   BookOpen,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  ChevronUp,
   Edit3,
   Lightbulb,
   Loader2,
@@ -92,6 +96,7 @@ export function ShadowingView({
   const [selectedLevel, setSelectedLevel] = useState<HskLevel>(1);
   const [useCustomMode, setUseCustomMode] = useState(false);
   const [showAiGenerator, setShowAiGenerator] = useState(false);
+  const [showMobilePicker, setShowMobilePicker] = useState(false);
   const [aiTopic, setAiTopic] = useState('');
   const [aiFocusWeakness, setAiFocusWeakness] = useState('');
   const [isGeneratingDrills, setIsGeneratingDrills] = useState(false);
@@ -257,6 +262,7 @@ export function ShadowingView({
   });
 
   const handleSelectLevel = (level: HskLevel) => {
+    onStopTts();
     setUseCustomMode(false);
     setSelectedLevel(level);
     const firstOfLevel = allSentences.find((s) => s.level === level);
@@ -268,10 +274,23 @@ export function ShadowingView({
   };
 
   const handleSelectSentence = (sentence: ShadowingSentence) => {
+    onStopTts();
     setUseCustomMode(false);
     setSelectedSentenceId(sentence.id);
+    setShowMobilePicker(false);
     setEvaluation(null);
     setApiError(null);
+  };
+
+  const activeLevelIdx = Math.max(
+    0,
+    levelSentences.findIndex((s) => s.id === selectedSentence.id)
+  );
+
+  const handleStepSentence = (delta: number) => {
+    if (levelSentences.length === 0) return;
+    const nextIdx = (activeLevelIdx + delta + levelSentences.length) % levelSentences.length;
+    handleSelectSentence(levelSentences[nextIdx]);
   };
 
   const handleSaveToNotebook = () => {
@@ -298,9 +317,53 @@ export function ShadowingView({
     isTtsLoading && ttsActiveText !== null && ttsActiveText === activeTargetText;
 
   return (
-    <div className="grid gap-6 lg:grid-cols-12">
-      {/* Left Sidebar: Curriculum Picker + AI Generator */}
-      <aside className="space-y-4 lg:col-span-5">
+    <div className="grid grid-cols-1 gap-4 lg:grid-cols-12 lg:gap-6">
+      {/* Mobile Compact Drill Bar (< lg): Switch sentences immediately without scrolling */}
+      <div className="flex items-center justify-between gap-2 rounded-2xl border border-stone-200 bg-white px-2.5 py-2 shadow-xs lg:hidden dark:border-stone-800 dark:bg-[#161B24]">
+        <div className="flex shrink-0 items-center gap-1">
+          <button
+            type="button"
+            onClick={() => handleStepSentence(-1)}
+            aria-label="Previous sentence"
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-stone-200 bg-stone-50 text-stone-700 active:scale-95 dark:border-stone-700 dark:bg-stone-800 dark:text-stone-200"
+          >
+            <ChevronLeft className="h-4 w-4" />
+          </button>
+          <span className="whitespace-nowrap px-1 text-xs font-bold text-stone-700 dark:text-stone-200">
+            HSK {selectedLevel} · {activeLevelIdx + 1}/{Math.max(1, levelSentences.length)}
+          </span>
+          <button
+            type="button"
+            onClick={() => handleStepSentence(1)}
+            aria-label="Next sentence"
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-stone-200 bg-stone-50 text-stone-700 active:scale-95 dark:border-stone-700 dark:bg-stone-800 dark:text-stone-200"
+          >
+            <ChevronRight className="h-4 w-4" />
+          </button>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => setShowMobilePicker((prev) => !prev)}
+          className="inline-flex min-w-0 shrink items-center gap-1 whitespace-nowrap rounded-xl border border-[#C83E37]/30 bg-[#C83E37]/8 px-2.5 py-1.5 text-[11px] font-semibold text-[#C83E37] sm:text-xs dark:border-rose-700/50 dark:bg-rose-950/40 dark:text-rose-300"
+        >
+          <span className="truncate">
+            {showMobilePicker ? ts.mobilePickClose : ts.mobilePickOpen}
+          </span>
+          {showMobilePicker ? (
+            <ChevronUp className="h-3.5 w-3.5 shrink-0" />
+          ) : (
+            <ChevronDown className="h-3.5 w-3.5 shrink-0" />
+          )}
+        </button>
+      </div>
+
+      {/* Left Sidebar: Curriculum Picker + AI Generator (Collapsible on mobile, always visible on desktop) */}
+      <aside
+        className={`min-w-0 space-y-4 lg:col-span-5 ${
+          showMobilePicker ? 'block' : 'hidden lg:block'
+        }`}
+      >
         <div className="rounded-2xl border border-stone-200 bg-white p-4 shadow-xs dark:border-stone-800 dark:bg-[#161B24]">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
@@ -472,10 +535,10 @@ export function ShadowingView({
         </div>
       </aside>
 
-      {/* Right Workspace: Target Card + Recorder + Evaluation */}
-      <div className="space-y-5 lg:col-span-7">
+      {/* Right Workspace: Target Card + Recorder + Evaluation (First on mobile!) */}
+      <div className="min-w-0 space-y-4 sm:space-y-5 lg:col-span-7">
         {/* Active Target Card */}
-        <section className="relative overflow-hidden rounded-2xl border border-stone-200 bg-white p-5 shadow-xs sm:p-6 dark:border-stone-800 dark:bg-[#161B24]">
+        <section className="relative overflow-hidden rounded-2xl border border-stone-200 bg-white p-4 shadow-xs sm:p-6 dark:border-stone-800 dark:bg-[#161B24]">
           <div className="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-[#D9483F] via-[#E67E51] to-[#1E7F5C]" />
 
           <div className="flex flex-wrap items-center justify-between gap-2">

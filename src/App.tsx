@@ -1,8 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
+import { App as CapacitorApp } from '@capacitor/app';
+import { Search, X } from 'lucide-react';
 import { FreeTalkView } from './components/FreeTalkView';
 import { GrammarQaDrawer } from './components/GrammarQaDrawer';
 import { Header } from './components/Header';
 import { ListeningTrainerView } from './components/ListeningTrainerView';
+import { MobileBottomNav } from './components/MobileBottomNav';
 import { ProgressStatsModal } from './components/ProgressStatsModal';
 import { ReviewNotebookView } from './components/ReviewNotebookView';
 import { RoleplayView } from './components/RoleplayView';
@@ -18,6 +21,13 @@ import { useChineseTTS } from './hooks/useChineseTTS';
 import { useTutorStorage } from './hooks/useTutorStorage';
 import { useYomitanLookup } from './hooks/useYomitanLookup';
 import { getT } from './i18n/translations';
+import {
+  APP_VERSION,
+  checkAndroidGitHubUpdate,
+  GITHUB_RELEASES_URL,
+  isAndroidNativeApp,
+  syncAndroidStatusBar,
+} from './services/platformRuntime';
 import type { AppUpdateState, PracticeMode, TtsRate, TutorSettings } from './types/tutor';
 
 export default function App() {
@@ -58,6 +68,7 @@ export default function App() {
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [isGrammarQaOpen, setIsGrammarQaOpen] = useState(false);
   const [isStatsOpen, setIsStatsOpen] = useState(false);
+  const [tapLookupMode, setTapLookupMode] = useState(false);
 
   const [externalShadowingTarget, setExternalShadowingTarget] =
     useState<ExternalShadowingTarget | null>(null);
@@ -67,40 +78,74 @@ export default function App() {
   const [updateBannerDismissed, setUpdateBannerDismissed] = useState(false);
 
   const anyModalOpen = isSettingsOpen || isGrammarQaOpen || isStatsOpen;
+  const isAndroid = isAndroidNativeApp();
 
-  // Kết nối bộ tự động cập nhật (electron-updater qua GitHub Releases)
+  // Kết nối bộ tự động cập nhật (Electron auto-updater hoặc GitHub Releases APK cho Android)
   useEffect(() => {
     const rt = window.desktopRuntime;
-    if (!rt?.getUpdateState) return;
-    void rt.getUpdateState().then((state) => setUpdateState(state));
-    const unsubscribe = rt.onUpdateStatus?.((next) => {
-      setUpdateState(next);
-      if (next.status === 'available' || next.status === 'downloaded') {
-        setUpdateBannerDismissed(false);
-      }
-    });
-    return () => {
-      unsubscribe?.();
-    };
-  }, []);
+    if (rt?.getUpdateState) {
+      void rt.getUpdateState().then((state) => setUpdateState(state));
+      const unsubscribe = rt.onUpdateStatus?.((next) => {
+        setUpdateState(next);
+        if (next.status === 'available' || next.status === 'downloaded') {
+          setUpdateBannerDismissed(false);
+        }
+      });
+      return () => {
+        unsubscribe?.();
+      };
+    }
+
+    if (isAndroid) {
+      setUpdateState({
+        status: 'idle',
+        currentVersion: APP_VERSION,
+        releaseUrl: GITHUB_RELEASES_URL,
+      });
+      const timer = window.setTimeout(() => {
+        void checkAndroidGitHubUpdate().then((next) => {
+          setUpdateState(next);
+          if (next.status === 'available') {
+            setUpdateBannerDismissed(false);
+          }
+        });
+      }, 3000);
+      return () => window.clearTimeout(timer);
+    }
+  }, [isAndroid]);
 
   const handleCheckForUpdates = useCallback(() => {
     const rt = window.desktopRuntime;
-    if (!rt?.checkForUpdates) return;
-    void rt.checkForUpdates().then((state) => setUpdateState(state));
-  }, []);
+    if (rt?.checkForUpdates) {
+      void rt.checkForUpdates().then((state) => setUpdateState(state));
+      return;
+    }
+    if (isAndroid) {
+      setUpdateState({
+        status: 'checking',
+        currentVersion: APP_VERSION,
+        releaseUrl: GITHUB_RELEASES_URL,
+      });
+      void checkAndroidGitHubUpdate().then((state) => setUpdateState(state));
+    }
+  }, [isAndroid]);
 
   const handleDownloadUpdate = useCallback(() => {
     const rt = window.desktopRuntime;
-    if (!rt?.downloadUpdate) return;
-    void rt.downloadUpdate().then((state) => setUpdateState(state));
-  }, []);
+    if (rt?.downloadUpdate) {
+      void rt.downloadUpdate().then((state) => setUpdateState(state));
+      return;
+    }
+    if (isAndroid && updateState?.releaseUrl) {
+      window.open(updateState.releaseUrl, '_blank', 'noopener,noreferrer');
+    }
+  }, [isAndroid, updateState?.releaseUrl]);
 
   const handleInstallUpdate = useCallback(() => {
     void window.desktopRuntime?.installUpdate?.();
   }, []);
 
-  // Đồng bộ class .dark, lang và title trên thẻ html
+  // Đồng bộ class .dark, lang, title, meta theme-color và Android StatusBar
   useEffect(() => {
     const root = document.documentElement;
     if (settings.theme === 'dark') {
@@ -110,13 +155,68 @@ export default function App() {
     }
     root.lang = settings.uiLanguage;
     document.title = getT(settings.uiLanguage).appTitle;
+    const themeMeta = document.querySelector('meta[name="theme-color"]');
+    if (themeMeta) {
+      themeMeta.setAttribute('content', settings.theme === 'dark' ? '#0E1117' : '#FAF8F5');
+    }
+    void syncAndroidStatusBar(settings.theme);
   }, [settings.theme, settings.uiLanguage]);
 
-  // Global Yomitan CC-CEDICT Shift+Click & Shift+Hover Lookup
+  // Global Yomitan CC-CEDICT Lookup (Desktop Shift+Click/Hover + Mobile Long-Press / Tap-Lookup)
   const yomitan = useYomitanLookup({
     enabled: !isSettingsOpen,
     shiftHoverEnabled: settings.yomitanShiftHover,
+    tapLookupMode,
   });
+  const yomitanPopup = yomitan.popup;
+  const closeYomitanPopup = yomitan.closePopup;
+
+  // Hỗ trợ nút Back phần cứng trên Android (đóng modal/popup trước khi thu nhỏ app)
+  useEffect(() => {
+    if (!isAndroid) return;
+    let handle: { remove: () => Promise<void> } | null = null;
+    void CapacitorApp.addListener('backButton', () => {
+      if (isSettingsOpen) {
+        setIsSettingsOpen(false);
+        return;
+      }
+      if (isGrammarQaOpen) {
+        setIsGrammarQaOpen(false);
+        return;
+      }
+      if (isStatsOpen) {
+        setIsStatsOpen(false);
+        return;
+      }
+      if (yomitanPopup) {
+        closeYomitanPopup();
+        return;
+      }
+      if (tapLookupMode) {
+        setTapLookupMode(false);
+        return;
+      }
+      if (activeMode !== 'shadowing') {
+        setActiveMode('shadowing');
+        return;
+      }
+      void CapacitorApp.minimizeApp();
+    }).then((listener) => {
+      handle = listener;
+    });
+    return () => {
+      void handle?.remove();
+    };
+  }, [
+    activeMode,
+    closeYomitanPopup,
+    isAndroid,
+    isGrammarQaOpen,
+    isSettingsOpen,
+    isStatsOpen,
+    tapLookupMode,
+    yomitanPopup,
+  ]);
 
   const handleChangeTtsRate = useCallback(
     (rate: TtsRate) => {
@@ -175,20 +275,27 @@ export default function App() {
     ]
   );
 
+  const handleModeChange = useCallback(
+    (mode: PracticeMode) => {
+      tts.stop();
+      closeYomitanPopup();
+      setActiveMode(mode);
+    },
+    [closeYomitanPopup, tts]
+  );
+
   return (
-    <div className="min-h-screen text-[#1E242B] dark:text-stone-100">
+    <div className="min-h-dvh overflow-x-clip text-[#1E242B] dark:text-stone-100">
       <Header
         activeMode={activeMode}
-        onModeChange={(mode) => {
-          tts.stop();
-          yomitan.closePopup();
-          setActiveMode(mode);
-        }}
+        onModeChange={handleModeChange}
         notebookCount={reviewNotes.length + savedVocab.length}
         streakDays={practiceStats.streakDays}
         hasApiKey={Boolean(settings.apiKey.trim())}
         theme={settings.theme}
         uiLanguage={settings.uiLanguage}
+        tapLookupMode={tapLookupMode}
+        onToggleTapLookup={() => setTapLookupMode((prev) => !prev)}
         onToggleTheme={() =>
           updateSettings({ theme: settings.theme === 'dark' ? 'light' : 'dark' })
         }
@@ -197,6 +304,28 @@ export default function App() {
         onOpenStats={() => setIsStatsOpen(true)}
         onOpenSettings={() => setIsSettingsOpen(true)}
       />
+
+      {tapLookupMode && (
+        <div
+          data-yomitan-ignore="true"
+          className="border-b border-[#C83E37]/20 bg-[#C83E37]/10 px-3 py-1.5 text-xs text-[#9E2A25] dark:border-rose-800/50 dark:bg-rose-950/50 dark:text-rose-200"
+        >
+          <div className="mx-auto flex max-w-6xl items-center justify-between gap-2">
+            <span className="flex items-center gap-1.5 font-medium">
+              <Search className="h-3.5 w-3.5 shrink-0" />
+              <span>{getT(settings.uiLanguage).header.lookupModeActiveBanner}</span>
+            </span>
+            <button
+              type="button"
+              onClick={() => setTapLookupMode(false)}
+              className="shrink-0 rounded-md p-1 hover:bg-[#C83E37]/15"
+              aria-label={getT(settings.uiLanguage).common.close}
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        </div>
+      )}
 
       {!updateBannerDismissed && (
         <UpdateBanner
@@ -208,7 +337,7 @@ export default function App() {
         />
       )}
 
-      <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6 sm:py-8 animate-fade-in">
+      <main className="mx-auto max-w-6xl px-3 pb-24 pt-4 sm:px-6 sm:pt-6 lg:py-8 animate-fade-in">
         {activeMode === 'shadowing' && (
           <ShadowingView
             settings={settings}
@@ -361,6 +490,14 @@ export default function App() {
         onClose={() => setIsStatsOpen(false)}
       />
 
+      {/* Mobile Native-Feel Bottom Navigation Bar (< lg) */}
+      <MobileBottomNav
+        activeMode={activeMode}
+        onModeChange={handleModeChange}
+        notebookCount={reviewNotes.length + savedVocab.length}
+        uiLanguage={settings.uiLanguage}
+      />
+
       {/* BYOK & Voice Settings Modal */}
       <SettingsModal
         isOpen={isSettingsOpen}
@@ -368,8 +505,12 @@ export default function App() {
         hasDesktopNeuralTts={tts.hasDesktopNeuralTts}
         isTestingVoice={tts.isLoadingAudio}
         updateState={updateState}
-        onCheckForUpdates={window.desktopRuntime?.checkForUpdates ? handleCheckForUpdates : undefined}
-        onDownloadUpdate={window.desktopRuntime?.downloadUpdate ? handleDownloadUpdate : undefined}
+        onCheckForUpdates={
+          window.desktopRuntime?.checkForUpdates || isAndroid ? handleCheckForUpdates : undefined
+        }
+        onDownloadUpdate={
+          window.desktopRuntime?.downloadUpdate || isAndroid ? handleDownloadUpdate : undefined
+        }
         onInstallUpdate={window.desktopRuntime?.installUpdate ? handleInstallUpdate : undefined}
         onTestVoice={handleTestVoiceFromSettings}
         onSave={updateSettings}

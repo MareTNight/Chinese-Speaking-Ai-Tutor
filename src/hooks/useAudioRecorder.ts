@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { getT } from '../i18n/translations';
+import { ensureMicrophonePermission } from '../services/platformRuntime';
 import type { UiLanguage } from '../types/tutor';
 import {
   computeRms,
@@ -206,6 +207,13 @@ export function useAudioRecorder({
     stopRequestedBeforeStartRef.current = false;
 
     try {
+      const granted = await ensureMicrophonePermission();
+      if (!granted) {
+        setError(tRecRef.current.errPermission);
+        isStartingRef.current = false;
+        return;
+      }
+
       const stream = await navigator.mediaDevices.getUserMedia({
         audio: {
           echoCancellation: true,

@@ -18,6 +18,7 @@ import { EDGE_CHINESE_VOICES, KAFKA_FISH_REFERENCE_ID } from '../data/curriculum
 import { localizeEdgeVoice } from '../i18n/contentEn';
 import { getT } from '../i18n/translations';
 import { DEFAULT_GEMINI_MODEL } from '../services/geminiAudio';
+import { APP_VERSION, isAndroidNativeApp } from '../services/platformRuntime';
 import type {
   AppUpdateState,
   CorrectionStrictness,
@@ -131,11 +132,11 @@ export function SettingsModal({
       role="dialog"
       aria-modal="true"
       aria-labelledby="settings-modal-title"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-stone-950/55 p-4 backdrop-blur-xs"
+      className="fixed inset-0 z-50 flex items-end justify-center bg-stone-950/55 p-0 backdrop-blur-xs sm:items-center sm:p-4"
       onClick={onClose}
     >
       <div
-        className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-2xl border border-stone-200 bg-white p-6 shadow-2xl animate-fade-in dark:border-stone-700 dark:bg-[#161B24]"
+        className="max-h-[92dvh] w-full max-w-xl overflow-y-auto rounded-t-3xl border border-stone-200 bg-white p-4 pb-safe shadow-2xl animate-fade-in sm:rounded-2xl sm:p-6 dark:border-stone-700 dark:bg-[#161B24]"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-start justify-between gap-4 border-b border-stone-100 pb-4 dark:border-stone-800">
@@ -535,7 +536,8 @@ export function SettingsModal({
                   {t.updater.settingsSectionTitle}
                 </h3>
                 <p className="text-[11px] text-stone-500 dark:text-stone-400">
-                  {t.updater.currentVersion(updateState?.currentVersion ?? '1.0.0')}
+                  {t.updater.currentVersion(updateState?.currentVersion ?? APP_VERSION)}
+                  {isAndroidNativeApp() ? ' • Android' : ''}
                 </p>
               </div>
               <div className="flex items-center gap-1.5">

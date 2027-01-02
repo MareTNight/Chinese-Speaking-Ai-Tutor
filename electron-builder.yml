@@ -9,6 +9,7 @@ publish:
     releaseType: release
 files:
   - dist/**/*
+  - "!dist/dictionaries/**"
   - dist-electron/**/*
   - assets/icon.ico
   - assets/icon.png

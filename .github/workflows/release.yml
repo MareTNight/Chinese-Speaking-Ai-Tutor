@@ -1,4 +1,4 @@
-name: Build & Publish Windows Release (.exe)
+name: Build & Publish Windows (.exe) & Android (.apk) Release
 
 on:
   push:
@@ -39,3 +39,101 @@ jobs:
         run: |
           npm run build
           npx electron-builder --win nsis --config electron-builder.yml --publish always
+
+  release-android:
+    needs: release-windows
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Setup JDK 21 for Android Gradle
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+
+      - name: Install dependencies & offline dictionaries
+        run: |
+          npm ci
+          npm run setup:data
+
+      - name: Build web bundle + offline CC-CEDICT/strokes & sync Capacitor Android
+        run: npm run build:android
+
+      - name: Accept Android SDK licenses
+        run: yes | "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
+
+      - name: Check signing secret availability
+        id: check_secret
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "use_fallback=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "use_fallback=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Restore cached fallback Android release keystore (for consistent in-place APK upgrades)
+        if: steps.check_secret.outputs.use_fallback == 'true'
+        uses: actions/cache@v4
+        with:
+          path: ~/.android-release-keystore
+          key: android-release-keystore-v1
+
+      - name: Prepare Android release signing keystore
+        id: keystore
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS_SECRET: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          mkdir -p "$HOME/.android-release-keystore"
+          KS_PATH="$HOME/.android-release-keystore/release.keystore"
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$KS_PATH"
+            echo "ANDROID_KEYSTORE_PATH=$KS_PATH" >> "$GITHUB_ENV"
+            echo "ANDROID_KEYSTORE_PASSWORD=${KEYSTORE_PASS:-android}" >> "$GITHUB_ENV"
+            echo "ANDROID_KEY_ALIAS=${KEY_ALIAS_SECRET:-release}" >> "$GITHUB_ENV"
+            echo "ANDROID_KEY_PASSWORD=${KEY_PASS:-android}" >> "$GITHUB_ENV"
+          else
+            if [ ! -f "$KS_PATH" ]; then
+              keytool -genkeypair -v -keystore "$KS_PATH" -alias aichinesetutor \
+                -keyalg RSA -keysize 2048 -validity 10000 \
+                -storepass aichinesetutor-release -keypass aichinesetutor-release \
+                -dname "CN=AI Chinese Speaking Tutor, O=MareTNight, C=VN"
+            fi
+            echo "ANDROID_KEYSTORE_PATH=$KS_PATH" >> "$GITHUB_ENV"
+            echo "ANDROID_KEYSTORE_PASSWORD=aichinesetutor-release" >> "$GITHUB_ENV"
+            echo "ANDROID_KEY_ALIAS=aichinesetutor" >> "$GITHUB_ENV"
+            echo "ANDROID_KEY_PASSWORD=aichinesetutor-release" >> "$GITHUB_ENV"
+          fi
+
+      - name: Build Signed Android Release APK
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleRelease
+
+      - name: Upload Android APK to GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          APP_VER=$(node -p "require('./package.json').version")
+          TAG_NAME="${GITHUB_REF_NAME}"
+          if [[ "$TAG_NAME" != v* ]]; then
+            TAG_NAME="v${APP_VER}"
+          fi
+          APK_SRC="android/app/build/outputs/apk/release/app-release.apk"
+          APK_DEST="AI-Chinese-Speaking-Tutor-Android-${APP_VER}.apk"
+          cp "$APK_SRC" "$APK_DEST"
+          gh release upload "$TAG_NAME" "$APK_DEST" --clobber

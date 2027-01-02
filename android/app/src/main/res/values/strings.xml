@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">AI Chinese Tutor</string>
+    <string name="title_activity_main">AI Chinese Tutor</string>
+    <string name="package_name">com.aichinesetutor.app</string>
+    <string name="custom_url_scheme">com.aichinesetutor.app</string>
+</resources>
